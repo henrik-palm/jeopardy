@@ -1,3 +1,4 @@
+import { normalizeJoinBaseUrl } from '../../shared/joinUrl.js';
 import { randomUUID as uuidv4 } from 'crypto';
 import type { GameState, Player } from '../../types.js';
 import { getStartGameError } from '../../shared/lobby.js';
@@ -136,4 +137,15 @@ export function resumeGame(roomCode: string): boolean {
   if (!session || session.phase !== 'finished') return false;
   session.phase = 'playing';
   return true;
+}
+
+export function setPlayerJoinBaseUrl(roomCode: string, value: unknown): boolean {
+  const session = sessions.get(roomCode);
+  if (!session) return false;
+  try {
+    session.settings.playerJoinBaseUrl = normalizeJoinBaseUrl(value);
+    return true;
+  } catch {
+    return false;
+  }
 }

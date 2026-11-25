@@ -18,6 +18,8 @@ import { getRound, isRoundComplete } from '../utils/rounds';
 import { PLAYER_COLORS } from '../utils/colors';
 import { hasPendingAnswer } from '@shared/questionFlow';
 import { getQuestionShortcut } from '../utils/questionShortcuts';
+import PlayerJoinUrlSetting from '../components/host/PlayerJoinUrlSetting';
+import { playerJoinUrl } from '@shared/joinUrl';
 import ShareLink from '../components/host/ShareLink';
 import BoardGrid from '../components/host/BoardGrid';
 import ActiveQuestionPanel from '../components/host/ActiveQuestionPanel';
@@ -294,8 +296,8 @@ export default function Host() {
     navigate('/');
   }
   const boardUrl = `${window.location.origin}/board/${roomCode}`;
-  const buzzUrl = `${window.location.origin}/buzz/${roomCode}`;
-  const qrUrl = `${window.location.origin}/qr/${roomCode}`;
+  const buzzUrl = playerJoinUrl(roomCode, gameState.settings.playerJoinBaseUrl || window.location.origin);
+  const qrUrl = `${window.location.origin}/qr/${roomCode}${gameState.settings.playerJoinBaseUrl ? `?baseUrl=${encodeURIComponent(gameState.settings.playerJoinBaseUrl)}` : ''}`;
 
   // Per-player stats come from the server (survives refresh, includes early buzzes)
   const playerStats = gameState.players.map(p => ({
@@ -409,6 +411,7 @@ export default function Host() {
             <section className="mx-auto max-w-2xl space-y-6 p-3" aria-label="Lobby setup">
               <div><h2 className="text-3xl font-black text-jeopardy-gold">Game lobby</h2>
                 <p className="text-gray-300 mt-2">Choose a mode, let players join, then press Start game. The board view displays the QR code and live roster.</p></div>
+              <PlayerJoinUrlSetting roomCode={roomCode} baseUrl={gameState.settings.playerJoinBaseUrl} />
               <TeamsPanel gameState={gameState} roomCode={roomCode} />
               <LobbyRulesScript />
             </section>

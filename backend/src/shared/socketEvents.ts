@@ -70,6 +70,7 @@ export const SOCKET_EVENTS = {
   HOST_DD_PICK_PLAYER: 'host:dd-pick-player',
   HOST_DD_OVERRIDE_WAGER: 'host:dd-override-wager',
   HOST_NEXT_ROUND: 'host:next-round',
+  HOST_SET_JOIN_BASE_URL: 'host:set-join-base-url',
   HOST_SET_LOCKOUT: 'host:set-lockout',
   HOST_SET_ANSWER_TIME: 'host:set-answer-time',
   HOST_RESUME_GAME: 'host:resume-game',

@@ -236,6 +236,14 @@ export function registerSocketHandlers(io: Server) {
       ack?.(result);
     });
 
+    onHost(socket, SOCKET_EVENTS.HOST_SET_JOIN_BASE_URL, ({ roomCode, baseUrl }: { roomCode: string; baseUrl: string }, ack) => {
+      if (!gm.setPlayerJoinBaseUrl(roomCode, baseUrl)) {
+        return ack?.({ ok: false, error: 'Enter an HTTP or HTTPS base URL without a path, such as http://192.168.1.10:5173.' });
+      }
+      io.to(roomCode).emit(SOCKET_EVENTS.GAME_STATE, gm.getSession(roomCode));
+      ack?.({ ok: true });
+    });
+
     // ── HOST: set buzzer lockout duration ──────────────────────────────────
     onHost(socket, SOCKET_EVENTS.HOST_SET_LOCKOUT, ({ roomCode, ms }: { roomCode: string; ms: number }) => {
       gm.setLockoutMs(roomCode, ms);

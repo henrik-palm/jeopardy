@@ -22,19 +22,20 @@ function setup(origin: string) {
   return dom;
 }
 
-for (const [origin, room] of [
+for (const [origin, room, baseUrl] of [
   ['http://192.168.68.63:5173', '9F52W'],
   ['https://game.example.com', 'ABCDE'],
   ['http://localhost:3001', '12345'],
   ['http://10.0.0.42:8088', 'ZX987'],
   ['http://[::1]:5173', 'ROOM2'],
+  ['http://localhost:5173', 'LANIP', 'http://192.168.1.42:5173'],
 ]) {
   test(`display QR decodes to the player URL at ${origin} for ${room}`, async () => {
     const dom = setup(origin);
     const root = createRoot(document.getElementById('root')!);
     try {
       await act(async () => root.render(
-        <MemoryRouter initialEntries={[`/qr/${room}`]}>
+        <MemoryRouter initialEntries={[`/qr/${room}${baseUrl ? `?baseUrl=${encodeURIComponent(baseUrl)}` : ''}`]}>
           <Routes><Route path="/qr/:roomCode" element={<PlayerQR />} /></Routes>
         </MemoryRouter>,
       ));
@@ -43,8 +44,8 @@ for (const [origin, room] of [
       // Decode the actual rendered QR independently of the encoder.
       const { data, width, height } = PNG.sync.read(new Resvg(svg.outerHTML).render().asPng());
       const decoded = jsQR(new Uint8ClampedArray(data), width, height);
-      assert.equal(decoded?.data, `${origin}/buzz/${room}`);
-      assert.ok(document.body.textContent?.includes(`${origin}/buzz/${room}`));
+      assert.equal(decoded?.data, `${baseUrl || origin}/buzz/${room}`);
+      assert.ok(document.body.textContent?.includes(`${baseUrl || origin}/buzz/${room}`));
       assert.ok(document.body.textContent?.includes('same Wi-Fi'));
       assert.ok(document.body.textContent?.includes(room));
       // It works directly, even for a nonexistent/closed room, without server data.

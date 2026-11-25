@@ -173,6 +173,7 @@ export interface GameState {
   buzzHistory: BuzzEntry[];
   buzzWindow: { deadline: number; serverNow: number } | null;
   settings: {
+    playerJoinBaseUrl?: string; // Empty uses the display browser origin
     lockoutMs: number;
     dailyDoubleTimeS: number; // 0 disables the Daily Double countdown
     answerTimeS: number; // 0 disables the answer countdown

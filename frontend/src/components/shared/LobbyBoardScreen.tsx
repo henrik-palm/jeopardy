@@ -22,7 +22,7 @@ export default function LobbyBoardScreen({ gameState, boardName }: { gameState: 
       <h1 className="text-3xl md:text-5xl font-black break-words">{boardName}</h1>
     </header>
     <div className="max-w-7xl mx-auto grid lg:grid-cols-[minmax(320px,0.9fr)_minmax(0,1.3fr)] gap-8 lg:gap-12 items-start">
-      <div className="rounded-2xl bg-black/20 border border-white/10 p-6"><PlayerJoinCode roomCode={gameState.roomCode} /></div>
+      <div className="rounded-2xl bg-black/20 border border-white/10 p-6"><PlayerJoinCode roomCode={gameState.roomCode} baseUrl={gameState.settings.playerJoinBaseUrl} /></div>
       <section aria-label="Lobby players" className="space-y-5">
         <h2 className="text-2xl font-bold text-jeopardy-gold">{gameState.players.length} {gameState.players.length === 1 ? 'player' : 'players'} joined{teamsMode ? ` · ${gameState.teams.length} teams` : ''}</h2>
         {gameState.players.length === 0 && <p className="text-xl text-gray-300">Scan to join—players will appear here.</p>}

@@ -44,7 +44,9 @@ test('board lobby, host readiness and phones follow the explicit start transitio
     },
     timeout: () => ({ emit: (event: string, _payload: unknown, ack: (...args: any[]) => void) => {
       emitted.push(event);
-      assert.equal(gm.startGame(room), true);
+      if (event === E.HOST_SET_JOIN_BASE_URL) {
+        assert.equal(gm.setPlayerJoinBaseUrl(room, (_payload as any).baseUrl), true);
+      } else assert.equal(gm.startGame(room), true);
       ack(null, { ok: true });
       handlers.get(E.GAME_STATE)?.(structuredClone(state));
     } }),
@@ -124,6 +126,16 @@ test('board lobby, host readiness and phones follow the explicit start transitio
     const control = (text: string) => [...document.querySelectorAll('button')].find(button => button.textContent === text)!;
     assert.equal(control('Play theme').disabled, false, 'theme is available without an open clue');
     assert.equal(control('Play theme').previousElementSibling?.textContent, '📺 Board View');
+    const joinBase = document.querySelector<HTMLInputElement>('#player-join-base-url')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value')!.set!.call(joinBase, '192.168.1.42:5173');
+      joinBase.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    });
+    await act(async () => control('Save join URL').click());
+    assert.equal(state.settings.playerJoinBaseUrl, 'http://192.168.1.42:5173');
+    assert.match(document.body.textContent!, new RegExp(`http://192.168.1.42:5173/buzz/${room}`));
+    const qrLink = [...document.querySelectorAll('a')].find(a => a.href.includes('/qr/'))!;
+    assert.equal(new URL(qrLink.href).searchParams.get('baseUrl'), 'http://192.168.1.42:5173');
     await act(async () => control('Play theme').click());
     assert.equal(emitted.at(-1), E.HOST_MEDIA_COMMAND);
     await act(async () => control('Open buzzers').click());
@@ -157,6 +169,10 @@ test('board lobby, host readiness and phones follow the explicit start transitio
     assert.equal(document.querySelector('[aria-label="Join game"]'), null);
     assert.equal(intro.plays, 0, 'joining an ongoing game does not play the intro');
     await act(async () => handlers.get(E.GAME_STATE)!(lobby));
+    const updatedSvg = document.querySelector('svg')!;
+    updatedSvg.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+    const updatedPng = PNG.sync.read(new Resvg(updatedSvg.outerHTML).render().asPng());
+    assert.equal(jsQR(new Uint8ClampedArray(updatedPng.data), updatedPng.width, updatedPng.height)?.data, `http://192.168.1.42:5173/buzz/${room}`);
     assert.match(document.body.textContent!, /Sound is not enabled/);
     await act(async () => window.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })));
     assert.doesNotMatch(document.body.textContent!, /Sound is not enabled/);

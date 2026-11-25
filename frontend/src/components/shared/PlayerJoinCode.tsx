@@ -1,7 +1,8 @@
+import { playerJoinUrl } from '@shared/joinUrl';
 import { QRCodeSVG } from 'qrcode.react';
 
-export default function PlayerJoinCode({ roomCode }: { roomCode: string }) {
-  const playerUrl = `${window.location.origin}/buzz/${encodeURIComponent(roomCode)}`;
+export default function PlayerJoinCode({ roomCode, baseUrl }: { roomCode: string; baseUrl?: string }) {
+  const playerUrl = playerJoinUrl(roomCode, baseUrl || window.location.origin);
   return <section aria-label="Join game" className="flex flex-col items-center gap-5 text-center min-w-0">
     <h2 className="text-3xl md:text-5xl font-black text-jeopardy-gold">Scan to join</h2>
     <p className="text-2xl">Room <strong className="tracking-widest text-jeopardy-gold">{roomCode}</strong></p>
