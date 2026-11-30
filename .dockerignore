@@ -6,3 +6,6 @@ frontend/dist
 .git
 .env*
 *.log
+
+backend/data
+.agents

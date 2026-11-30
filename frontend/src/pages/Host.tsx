@@ -1,3 +1,4 @@
+import { emitHostSession } from '../lib/hostSessionAuth';
 import { THEME_MEDIA_ID } from '@shared/mediaControls';
 import BoardMediaControls from '../components/host/BoardMediaControls';
 import TeamsPanel from '../components/host/TeamsPanel';
@@ -54,7 +55,8 @@ export default function Host() {
     let savedRoom = getHostRoom(boardId!);
 
     function startSession() {
-      socket.emit(SOCKET_EVENTS.HOST_CREATE, { boardId, roomCode: savedRoom ?? undefined });
+      void emitHostSession(SOCKET_EVENTS.HOST_CREATE, { boardId, roomCode: savedRoom ?? undefined })
+        .catch(error => setHostError(error.message));
     }
 
     socket.on('error', ({ message }: { message: string }) => setHostError(message));

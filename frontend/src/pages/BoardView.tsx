@@ -1,3 +1,4 @@
+import { emitHostSession } from '../lib/hostSessionAuth';
 import { THEME_MEDIA_ID } from '@shared/mediaControls';
 import { getCompetitors } from '@shared/competitors';
 import ResponseMedia from '../components/shared/ResponseMedia';
@@ -60,7 +61,7 @@ export default function BoardView() {
   // browser sleep, backend restart) so this board keeps receiving host-only state.
   useEffect(() => {
     if (!roomCode) return;
-    function rejoin() { socket.emit(SOCKET_EVENTS.HOST_JOIN, { roomCode }); }
+    function rejoin() { void emitHostSession(SOCKET_EVENTS.HOST_JOIN, { roomCode }).catch(console.error); }
     socket.on('connect', rejoin);
     return () => { socket.off('connect', rejoin); };
   }, [roomCode]);
@@ -68,7 +69,7 @@ export default function BoardView() {
   useEffect(() => {
     if (!roomCode) return;
     let previousPhase: GameState['phase'] | null = null;
-    socket.emit(SOCKET_EVENTS.HOST_JOIN, { roomCode });
+    void emitHostSession(SOCKET_EVENTS.HOST_JOIN, { roomCode }).catch(console.error);
     socket.on(SOCKET_EVENTS.GAME_STATE, (state: GameState) => {
       if (state.phase === 'lobby') void preloadGameIntro().catch(() => {});
       if (previousPhase === 'lobby' && state.phase === 'playing' && !state.activeQuestionId) {

@@ -4,6 +4,7 @@ import type { Server, Socket } from 'socket.io';
 import * as gm from './gameManager.js';
 import * as boardStorage from '../storage/boardStorage.js';
 import { registerFinalHandlers, cleanup as cleanupFinal } from './finalJeopardy.js';
+import { isAdmin } from '../middleware/adminAuth.js';
 import { onHost } from './hostAuth.js';
 import { SOCKET_EVENTS } from '../shared/socketEvents.js';
 import { getStartGameError } from '../shared/lobby.js';
@@ -155,7 +156,11 @@ export function registerSocketHandlers(io: Server) {
     });
 
     // ── HOST: create a game session ──────────────────────────────────────
-    socket.on(SOCKET_EVENTS.HOST_CREATE, ({ boardId, roomCode }: { boardId: string; roomCode?: string }) => {
+    socket.on(SOCKET_EVENTS.HOST_CREATE, ({ boardId, roomCode, passcode }: { boardId: string; roomCode?: string; passcode?: string }) => {
+      if (!isAdmin(socket.handshake?.headers ?? {}, passcode)) {
+        socket.emit('error', { message: 'Host authentication required' });
+        return;
+      }
       const existing = roomCode ? gm.getSession(roomCode) : undefined;
       const resumed = existing?.boardId === boardId;
       const session = resumed ? existing! : gm.createSession(boardId);
@@ -166,7 +171,11 @@ export function registerSocketHandlers(io: Server) {
     });
 
     // ── HOST: rejoin an existing session ────────────────────────────────
-    socket.on(SOCKET_EVENTS.HOST_JOIN, ({ roomCode }: { roomCode: string }) => {
+    socket.on(SOCKET_EVENTS.HOST_JOIN, ({ roomCode, passcode }: { roomCode: string; passcode?: string }) => {
+      if (!isAdmin(socket.handshake?.headers ?? {}, passcode)) {
+        socket.emit('error', { message: 'Host authentication required' });
+        return;
+      }
       const session = gm.getSession(roomCode);
       if (!session) return socket.emit('error', { message: 'Room not found' });
       socket.join(roomCode);

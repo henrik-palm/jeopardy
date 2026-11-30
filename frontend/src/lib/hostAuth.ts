@@ -1,6 +1,6 @@
 const STORAGE_KEY = 'jeopardy:hostPasscode';
 
-function getStoredPasscode(): string | null {
+export function getStoredPasscode(): string | null {
   try { return localStorage.getItem(STORAGE_KEY); } catch { return null; }
 }
 

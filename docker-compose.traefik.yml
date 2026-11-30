@@ -1,0 +1,61 @@
+# Use instead of docker-compose.yml; no host port is published.
+services:
+  app:
+    build: .
+    volumes:
+      - jeopardy_data:/app/data
+    environment:
+      NODE_ENV: production
+      PORT: "3001"
+      DATA_DIR: /app/data
+      PROXY_AUTH_TOKEN: ${PROXY_AUTH_TOKEN:?Set a random PROXY_AUTH_TOKEN in .env}
+      PUBLIC_BASE_URL: https://${PLAYER_HOST:?Set PLAYER_HOST in .env}
+    init: true
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    networks:
+      - proxy
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: ${TRAEFIK_NETWORK:-traefik}
+      traefik.http.services.jeopardy.loadbalancer.server.port: "3001"
+
+      # All admin requests, including REST and Socket.IO, pass SSO first.
+      traefik.http.routers.jeopardy-admin.rule: Host(`${ADMIN_HOST:?Set ADMIN_HOST in .env}`)
+      traefik.http.routers.jeopardy-admin.entrypoints: ${TRAEFIK_ENTRYPOINT:-websecure}
+      traefik.http.routers.jeopardy-admin.tls: "true"
+      traefik.http.routers.jeopardy-admin.tls.certresolver: ${TRAEFIK_CERT_RESOLVER:-myresolver}
+      traefik.http.routers.jeopardy-admin.service: jeopardy
+      traefik.http.routers.jeopardy-admin.middlewares: ${ADMIN_AUTH_MIDDLEWARES:-oauth2-errors@docker,forward-auth@docker},jeopardy-admin-token
+      traefik.http.middlewares.jeopardy-admin-token.headers.customrequestheaders.X-Jeopardy-Admin: ${PROXY_AUTH_TOKEN:?Set PROXY_AUTH_TOKEN}
+
+      # OAuth login/callback routes bypass forward-auth, never reaching the app.
+      traefik.http.routers.jeopardy-oauth.rule: Host(`${ADMIN_HOST}`) && PathPrefix(`/oauth2/`)
+      traefik.http.routers.jeopardy-oauth.entrypoints: ${TRAEFIK_ENTRYPOINT:-websecure}
+      traefik.http.routers.jeopardy-oauth.tls: "true"
+      traefik.http.routers.jeopardy-oauth.tls.certresolver: ${TRAEFIK_CERT_RESOLVER:-myresolver}
+      traefik.http.routers.jeopardy-oauth.priority: "100"
+      traefik.http.routers.jeopardy-oauth.service: ${OAUTH_SERVICE:-forward-auth@docker}
+
+      # Public host exposes only player pages and their supporting resources.
+      traefik.http.routers.jeopardy-players.rule: Host(`${PLAYER_HOST}`) && (PathPrefix(`/buzz/`) || PathPrefix(`/qr/`) || PathPrefix(`/assets/`) || PathPrefix(`/media/`) || PathPrefix(`/audio/`) || PathPrefix(`/socket.io/`) || Path(`/api/health`))
+      traefik.http.routers.jeopardy-players.entrypoints: ${TRAEFIK_ENTRYPOINT:-websecure}
+      traefik.http.routers.jeopardy-players.tls: "true"
+      traefik.http.routers.jeopardy-players.tls.certresolver: ${TRAEFIK_CERT_RESOLVER:-myresolver}
+      traefik.http.routers.jeopardy-players.service: jeopardy
+      traefik.http.routers.jeopardy-players.middlewares: jeopardy-public-headers
+      # Remove even a client-supplied admin proof before it reaches the app.
+      traefik.http.middlewares.jeopardy-public-headers.headers.customrequestheaders.X-Jeopardy-Admin: ""
+
+networks:
+  proxy:
+    external: true
+    name: ${TRAEFIK_NETWORK:-traefik}
+
+volumes:
+  jeopardy_data:

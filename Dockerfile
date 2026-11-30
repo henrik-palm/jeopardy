@@ -1,4 +1,4 @@
-FROM node:20-alpine AS builder
+FROM node:24-alpine AS builder
 WORKDIR /build
 
 # Build backend first: the frontend's @shared/* alias resolves into
@@ -16,7 +16,7 @@ COPY frontend/ frontend/
 RUN cd frontend && npm run build
 
 # ── Production image ──────────────────────────────────────────────────────────
-FROM node:20-alpine
+FROM node:24-alpine
 WORKDIR /app
 
 ENV NODE_ENV=production
@@ -29,7 +29,9 @@ COPY --from=builder /build/backend/dist ./dist
 COPY --from=builder /build/backend/public ./public
 # package.json for production dep install
 COPY --from=builder /build/backend/package*.json ./
-RUN npm ci --omit=dev
+RUN npm ci --omit=dev && npm cache clean --force
+RUN mkdir -p /app/data && chown node:node /app/data
+USER node
 
 EXPOSE 3001
 

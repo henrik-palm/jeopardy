@@ -116,6 +116,12 @@ npm run dev
 
 ---
 
+## Container deployment
+
+Run independently with Docker Compose, or use the optional Traefik configuration
+with SSO for administration and public player access. See [Container deployment](docs/containers.md)
+for environment setup, routing, persistent storage, and backups.
+
 ## Deployment (Fly.io — Free Tier)
 
 ```bash
