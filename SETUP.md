@@ -277,25 +277,26 @@ Share this with your players:
 
 ## Environment Variables
 
-These can be set in a `.env` file in the `backend/` folder (for local dev) or in `fly.toml` under `[env]` (for deployment).
+Export these variables in the backend process environment. Docker Compose reads a
+repository-root `.env` file; Fly.io supports `[env]` in `fly.toml` and secrets.
 
 | Variable | Default | Description |
 |---|---|---|
 | `PORT` | `3001` | Port the server listens on |
 | `NODE_ENV` | `development` | Set to `production` for deployment |
 | `DATA_DIR` | `./data` | Path where boards and uploads are stored |
-| `HOST_PASSCODE` | *(unset)* | Shared passcode required to create/edit/delete boards and upload/delete media. **Required in production** — the server refuses to start without it when `NODE_ENV=production`. Left unset in dev for convenience. |
+| `HOST_PASSCODE` | *(unset)* | Shared passcode required to create/edit/delete boards and upload/delete media. **Required in production** unless proxy SSO mode is configured. Also required for hosting and projection connections. Left unset in dev for convenience. |
+| `PROXY_AUTH_TOKEN` | *(unset)* | Enables proxy SSO mode; only the proxy's matching `X-Jeopardy-Admin` header authorizes admin actions. |
+| `PUBLIC_BASE_URL` | *(unset)* | Default player join URL origin for newly created rooms. |
 
 ### Setting `HOST_PASSCODE`
 
-Board and media writes (`POST`/`PUT`/`DELETE`) are gated behind this passcode so a stranger who finds your app's URL can't edit or wipe out a game in progress. Reads (viewing boards, the TV board view, the buzzer) stay open — anyone with a room code can still watch or play, which is the intended trade-off for a home-party tool; room/board IDs are unlisted but not secret.
+Board/media writes and host/projection socket membership require the passcode.
+Players can join and buzz without it. The frontend prompts when authorization is
+needed and remembers the passcode in browser local storage. Board API reads stay
+open in standalone mode; the optional proxy configuration restricts them to SSO.
 
-The first time the frontend needs to make a write, it'll prompt for the passcode and remember it in the browser's `localStorage`.
-
-**Local dev:** add it to `backend/.env`:
-```
-HOST_PASSCODE=choose-a-passcode
-```
+**Local dev:** export `HOST_PASSCODE` in the shell before starting the backend.
 
 **Fly.io:** set it as a secret (not in `fly.toml`, so it isn't committed):
 ```bash
@@ -314,23 +315,15 @@ HOST_PASSCODE=choose-a-passcode docker compose up -d
 
 ## Docker (Self-Hosting)
 
-If you want to run this on your own server (a VPS, Raspberry Pi, etc.) without Fly.io:
+See [Container deployment](docs/containers.md) for standalone Docker Compose and
+an optional Traefik + SSO deployment with public players. Start standalone with:
 
 ```bash
-# Build and run with Docker Compose
-docker compose up -d
+cp .env.example .env
+# Set HOST_PASSCODE to a random secret in .env.
+docker compose up -d --build
 ```
 
-The app runs on port `3001`. Put Nginx or Caddy in front of it for HTTPS.
-
-To run on a different port:
-```bash
-PORT=8080 docker compose up -d
-```
-
-Data (boards + uploaded media) is stored in a named Docker volume `jeopardy_data` and persists across container restarts and updates.
-
-To back up your boards:
-```bash
-docker compose cp app:/app/data ./backup
-```
+The app runs on port `3001`; set `APP_PORT=8080` in `.env` to change the host port.
+Boards and media persist in the `jeopardy_data` volume. The container guide covers
+HTTPS routing, permissions, backups, restores, and upgrades.

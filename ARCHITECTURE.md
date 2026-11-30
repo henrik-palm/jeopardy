@@ -92,7 +92,18 @@ Base path: `/api`. Board request bodies are JSON (`Content-Type: application/jso
 
 ### Authentication
 
-Board and media reads do not require authentication. All board and media writes require the `X-Host-Passcode` request header when the server's `HOST_PASSCODE` environment variable is set. Missing or incorrect credentials return `401` with `{ "error": "Invalid or missing host passcode" }`. Development permits writes without the header when no passcode is configured; production refuses to start without a passcode. See `backend/src/middleware/requireHostPasscode.ts`.
+Board and media reads do not require authentication. All board and media writes require the `X-Host-Passcode` request header when the server's `HOST_PASSCODE` environment variable is set. Missing or incorrect credentials return `401` with `{ "error": "Invalid or missing host passcode" }`. Development permits writes without the header when no passcode is configured; production requires a passcode or proxy SSO configuration. See `backend/src/middleware/requireHostPasscode.ts`.
+
+Host socket entry points (`host:create` and `host:join`) also require the passcode
+in their payload when configured. `GET /api/host-auth` checks HTTP authorization
+before the frontend sends those events. Existing per-room host membership gates
+all subsequent host actions.
+
+With `PROXY_AUTH_TOKEN` configured, the matching `X-Jeopardy-Admin` proxy header
+replaces passcode authorization for both HTTP writes and host socket entry points.
+The protected proxy router adds this header after SSO; the public router removes
+it. In this mode passcodes cannot bypass SSO. See [Container deployment](docs/containers.md)
+for the routing and network trust requirements.
 
 Keep the passcode in a private environment variable or credential store; do not put its value in board JSON, documentation, or committed scripts.
 

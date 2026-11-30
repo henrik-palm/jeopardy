@@ -39,7 +39,8 @@ export function createSession(boardId: string): GameState {
     buzzLockouts: {},
     buzzHistory: [],
     buzzWindow: null,
-    settings: { lockoutMs: 250, answerTimeS: 10, dailyDoubleTimeS: 15 },
+    settings: { lockoutMs: 250, answerTimeS: 10, dailyDoubleTimeS: 15,
+      playerJoinBaseUrl: normalizeJoinBaseUrl(process.env.PUBLIC_BASE_URL ?? '') || undefined },
     currentRoundIndex: 0,
   };
   sessions.set(roomCode, state);

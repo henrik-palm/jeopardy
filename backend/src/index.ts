@@ -6,6 +6,7 @@ import path from 'path';
 import { existsSync } from 'fs';
 import { networkInterfaces } from 'os';
 import { fileURLToPath } from 'url';
+import { requireHostPasscode } from './middleware/requireHostPasscode.js';
 import boardsRouter from './routes/boards.js';
 import mediaRouter from './routes/media.js';
 import { registerSocketHandlers } from './socket/socketHandler.js';
@@ -20,6 +21,16 @@ const httpServer = createServer(app);
 
 const io = new Server(httpServer, {
   cors: { origin: '*', methods: ['GET', 'POST'] },
+  // An authenticated browser must not lend its SSO cookie to another site's socket.
+  allowRequest: (req, callback) => {
+    const origin = req.headers.origin;
+    if (process.env.PROXY_AUTH_TOKEN && origin) {
+      try {
+        if (new URL(origin).host !== req.headers.host) return callback('Invalid origin', false);
+      } catch { return callback('Invalid origin', false); }
+    }
+    callback(null, true);
+  },
 });
 
 app.use(cors());
@@ -35,6 +46,8 @@ app.use('/media', express.static(mediaPath, {
     res.setHeader('Content-Type', CONTENT_TYPE_BY_EXT[ext] ?? 'application/octet-stream');
   },
 }));
+
+app.get('/api/host-auth', requireHostPasscode, (_req, res) => res.json({ ok: true }));
 
 // API routes
 app.use('/api/boards', boardsRouter);
