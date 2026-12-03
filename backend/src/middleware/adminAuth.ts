@@ -1,4 +1,5 @@
 import type { IncomingHttpHeaders } from 'http';
+import type { Board } from '../shared/types.js';
 
 export interface HostUser { id: string; name: string; email?: string; sso: boolean }
 export const LOCAL_OWNER = 'local';
@@ -27,8 +28,13 @@ export function isAdmin(headers: IncomingHttpHeaders, passcode?: unknown): boole
   return getHostUser(headers, passcode) !== null;
 }
 
-export function ownsBoard(board: { ownerId?: string }, user: HostUser): boolean {
-  return (board.ownerId ?? LOCAL_OWNER) === user.id;
+export function ownsBoard(board: Board, userId: string): boolean {
+  return (board.ownerId ?? LOCAL_OWNER) === userId;
+}
+
+export function canAccessBoard(board: Board, userId: string): boolean {
+  return ownsBoard(board, userId) ||
+    (userId !== LOCAL_OWNER && !!board.ownerId && board.ownerId !== LOCAL_OWNER && board.shared === true);
 }
 
 if (process.env.NODE_ENV === 'production' && !process.env.HOST_PASSCODE && !process.env.PROXY_AUTH_TOKEN) {

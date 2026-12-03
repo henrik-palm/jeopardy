@@ -89,8 +89,9 @@ Public media URLs are accessible without login; do not upload private material.
 Traefik authenticates every request on the admin hostname, then injects
 `X-Jeopardy-Admin` with the server-side token. The public router always removes
 that header. The backend checks it together with the verified user ID for board reads/writes
-and for gaining host socket room membership. Each user sees only their own boards
-and can host or resume only their own rooms. Player sockets remain open, but cannot create games, resume host
+and for gaining host socket room membership. Each user sees their own boards and
+any boards that other hosts have shared. A host can resume only their own rooms.
+Player sockets remain open, but cannot create games, resume host
 sessions, or forge host actions. Restrict access to the Docker API and proxy
 network: container labels contain the token. Do not expose the app port directly
 or add another router that injects the token without authentication. Use one
@@ -103,7 +104,13 @@ WebSocket upgrades and polling use the same protected or public router.
 
 ## Account ownership and legacy boards
 
-The dashboard shows the signed-in user, **My boards**, and **My active games**.
+The dashboard shows your own boards under **My boards** and boards that others
+have shared under **Shared boards**. Boards start private. In the board editor,
+the owner can enable **Allow all signed-in hosts to find, edit, and host this board**.
+The owner can turn sharing off at any time and is the only person who can delete
+the board. Collaborators can start their own game rooms from the board.
+
+The dashboard also shows **My active games**.
 The room list is fetched from the server, so owners can resume from another
 browser/device. Running games remain in memory and disappear after a restart or
 idle expiration. Anonymous player joining and public media delivery are unchanged.

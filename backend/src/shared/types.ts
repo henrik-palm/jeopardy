@@ -46,12 +46,29 @@ export interface Round {
 }
 export interface Board {
   ownerId?: string;
+  shared?: boolean;
   id: string;
   name: string;
   rounds: Round[];
   createdAt: string;
   updatedAt: string;
   finalJeopardy?: FinalJeopardyBoard;
+}
+
+export interface BoardSummary {
+  id: string;
+  name: string;
+  roundCount: number;
+  hasFinal: boolean;
+  createdAt: string;
+  updatedAt: string;
+  isOwner: boolean;
+  shared: boolean;
+}
+
+export interface EditableBoard extends Board {
+  isOwner: boolean;
+  canShare: boolean;
 }
 
 export interface PlayerStats {

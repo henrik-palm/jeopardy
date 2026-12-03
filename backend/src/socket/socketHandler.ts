@@ -4,7 +4,7 @@ import type { Server, Socket } from 'socket.io';
 import * as gm from './gameManager.js';
 import * as boardStorage from '../storage/boardStorage.js';
 import { registerFinalHandlers, cleanup as cleanupFinal } from './finalJeopardy.js';
-import { getHostUser, ownsBoard } from '../middleware/adminAuth.js';
+import { canAccessBoard, getHostUser } from '../middleware/adminAuth.js';
 import { onHost } from './hostAuth.js';
 import { SOCKET_EVENTS } from '../shared/socketEvents.js';
 import { getStartGameError } from '../shared/lobby.js';
@@ -164,7 +164,7 @@ export function registerSocketHandlers(io: Server) {
       }
       try {
         const board = await boardStorage.getBoard(boardId);
-        if (!board || !ownsBoard(board, user)) {
+        if (!board || !canAccessBoard(board, user.id)) {
           socket.emit('error', { message: 'Board not found' });
           return;
         }

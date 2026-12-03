@@ -68,8 +68,9 @@ test('SSO identities isolate boards, games and upload deletion; legacy migration
     }
     const imported = await fetch(`${base}/boards`, { method: 'POST',
       headers: { ...headers('alice'), 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: 'Imported', ownerId: bobId }) }).then(r => r.json());
+      body: JSON.stringify({ name: 'Imported', ownerId: bobId, shared: true }) }).then(r => r.json());
     assert.equal(imported.ownerId, aliceId);
+    assert.equal(imported.shared, undefined);
     const updated = await fetch(`${base}/boards/${board.id}`, { method: 'PUT',
       headers: { ...headers('alice'), 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: 'Updated', ownerId: bobId }) }).then(r => r.json());
@@ -106,6 +107,49 @@ test('SSO identities isolate boards, games and upload deletion; legacy migration
     assert.ok(projection.rooms.has(`host:${room}`));
     await projection.handlers.get('host:create')!({ boardId: board.id, roomCode: room });
     assert.equal(projection.events.at(-1)!.payload.resumed, true);
+
+    const boardUrl = `${base}/boards/${board.id}`;
+    const jsonHeaders = (subject: string) => ({ ...headers(subject), 'Content-Type': 'application/json' });
+    const share = (subject: string, shared: boolean) => fetch(`${boardUrl}/sharing`, {
+      method: 'PATCH', headers: jsonHeaders(subject), body: JSON.stringify({ shared }),
+    });
+    assert.equal((await share('bob', true)).status, 404);
+    assert.equal((await share('alice', true)).status, 200);
+    assert.equal((await fetch(boardUrl)).status, 401);
+    const sharedList = await fetch(`${base}/boards`, { headers: headers('bob') }).then(r => r.json());
+    const sharedSummary = sharedList.find((summary: { id: string }) => summary.id === board.id);
+    assert.equal(sharedSummary.shared, true);
+    assert.equal(sharedSummary.isOwner, false);
+    const bobBoard = await fetch(boardUrl, { headers: headers('bob') }).then(r => r.json());
+    assert.equal(bobBoard.canShare, false);
+    assert.equal(bobBoard.ownerId, undefined);
+    const edit = (name: string) => fetch(boardUrl, {
+      method: 'PUT',
+      headers: { ...jsonHeaders('bob'), 'X-Board-Version': bobBoard.updatedAt },
+      body: JSON.stringify({ name, ownerId: bobId, shared: false }),
+    });
+    const edits = await Promise.all([edit('Bob edit'), edit('Concurrent edit')]);
+    assert.deepEqual(edits.map(response => response.status).sort(), [200, 409]);
+    const edited = await storage.getBoard(board.id);
+    assert.equal(edited?.shared, true);
+    assert.equal(edited?.ownerId, aliceId);
+    assert.equal((await share('bob', false)).status, 404);
+    assert.equal((await fetch(boardUrl, { method: 'DELETE', headers: headers('bob') })).status, 404);
+
+    await bob.handlers.get('host:create')!({ boardId: board.id, roomCode: room });
+    assert.equal(bob.events.at(-1)?.event, 'error');
+    await bob.handlers.get('host:create')!({ boardId: board.id });
+    const bobRoom = bob.events.at(-1)!.payload.roomCode;
+    assert.ok(bobRoom && bobRoom !== room);
+    created.push(bobRoom);
+    assert.equal(gm.ownsSession(bobRoom, bobId), true);
+
+    assert.equal((await share('alice', false)).status, 200);
+    assert.equal((await fetch(boardUrl, { headers: headers('bob') })).status, 404);
+    assert.equal((await edit('Edit after revocation')).status, 404);
+    await bob.handlers.get('host:create')!({ boardId: board.id });
+    assert.equal(bob.events.at(-1)?.event, 'error');
+
     gm.deleteSession(room);
     assert.deepEqual(gm.listOwnedSessions(aliceId), []);
 

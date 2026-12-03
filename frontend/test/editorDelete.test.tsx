@@ -6,12 +6,12 @@ import { createRoot } from 'react-dom/client';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import Editor from '../src/pages/Editor';
 
-test('board deletion requires confirmation, preserves the editor on failure, and returns home on success', async t => {
+test('board owners can change sharing and delete the board with confirmation', async t => {
   const dom = new JSDOM('<div id="root"></div>');
   const old = { window: globalThis.window, document: globalThis.document };
   Object.assign(globalThis, { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true });
   const board = {
-    id: 'board-1', name: 'Game Night',
+    id: 'board-1', name: 'Game Night', isOwner: true, canShare: true,
     rounds: [{ id: 'round-1', pointValues: [200], categories: [] }],
   };
   let confirmed = false;
@@ -23,6 +23,10 @@ test('board deletion requires confirmation, preserves the editor on failure, and
     return confirmed;
   });
   t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (options?.method === 'PATCH') {
+      assert.equal(url, '/api/boards/board-1/sharing');
+      return Response.json(JSON.parse(options.body as string));
+    }
     assert.equal(url, '/api/boards/board-1');
     if (options?.method === 'DELETE') {
       deletes++;
@@ -41,6 +45,12 @@ test('board deletion requires confirmation, preserves the editor on failure, and
         </Routes>
       </MemoryRouter>
     ));
+    const sharing = document.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    assert.equal(sharing.checked, false);
+    await act(async () => sharing.click());
+    assert.equal(sharing.checked, true);
+    await act(async () => sharing.click());
+    assert.equal(sharing.checked, false);
     await act(async () => deleteButton().click());
     assert.equal(deletes, 0);
     confirmed = true;

@@ -117,11 +117,12 @@ Keep the passcode in a private environment variable or credential store; do not 
 
 | Method | Path | Body | Response | Notes |
 |---|---|---|---|---|
-| `GET` | `/api/boards` | — | `{ id, name, roundCount, hasFinal, createdAt, updatedAt }[]` | List view for the Dashboard — summary only, not the full round content. |
+| `GET` | `/api/boards` | — | `BoardSummary[]` | Summaries for owned and shared boards, including `isOwner` and `shared`. |
 | `GET` | `/api/boards/:id` | — | `Board` | 404 if not found. Legacy files are normalized to `rounds[]` on the way out (see [Legacy board migration](#legacy-board-migration)). |
 | `POST` | `/api/boards` | `Partial<Board>` (accepts either `rounds` or legacy `categories`/`pointValues`) | `201` + `Board` | Missing fields get defaults (one empty round, `[200,400,600,800,1000]` point values). |
-| `PUT` | `/api/boards/:id` | `Partial<Board>` | `Board` | Shallow-merges onto the existing (normalized) board; 404 if not found. |
-| `DELETE` | `/api/boards/:id` | — | `204` | 404 if not found. |
+| `PUT` | `/api/boards/:id` | `Partial<Board>` | `Board` | Shallow-merges content. A stale `X-Board-Version` header (the last read `updatedAt`) returns 409. |
+| `PATCH` | `/api/boards/:id/sharing` | `{ shared: boolean }` | `{ shared: boolean }` | Only the SSO owner can change sharing. |
+| `DELETE` | `/api/boards/:id` | — | `204` | Only the owner can delete a board. |
 
 #### Content payloads and updates
 
@@ -351,15 +352,17 @@ In proxy mode, host authentication requires `X-Jeopardy-Admin` matching
 The proxy must strip client identity headers before adding verified values.
 Standalone passcode/development mode uses owner `local`.
 
-All `/api/boards` operations require host authentication. Lists are filtered by
-owner; inaccessible board IDs return 404. Creation sets ownership server-side,
-and updates cannot transfer it. Legacy boards without `ownerId` belong to the
-local account until explicitly migrated with `migrate:owners`.
+All `/api/boards` operations require host authentication. Boards are private by
+default. An SSO owner can share a board with all signed-in hosts, who can then
+find, read, and edit it. Inaccessible board IDs return 404. Creation sets
+ownership server-side, and only the owner can change sharing or delete the board.
+Legacy boards without `ownerId` belong to the local account until explicitly
+migrated with `migrate:owners`.
 
 `GET /api/host-auth` returns `{ ok, user: { id, name, email?, sso }, games }`,
 where `games` contains only owned `{ roomCode, boardId, phase }` summaries.
 Responses containing account/board data use `Cache-Control: no-store`.
-`host:create` checks board ownership before creating or resuming; `host:join`
+`host:create` checks board access before creating or resuming; `host:join`
 checks room ownership before granting host socket membership. Room ownership is
 kept outside broadcast game state. Rooms remain ephemeral and single-process.
 Uploads record deletion ownership under `DATA_DIR/media-owners`; media delivery
