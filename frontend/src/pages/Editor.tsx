@@ -39,6 +39,7 @@ function duplicateRound(round: Round, doubleValues: boolean): Round {
 export default function Editor() {
   const { boardId } = useParams<{ boardId: string }>();
   const navigate = useNavigate();
+  const [loadError, setLoadError] = useState('');
   const [board, setBoard] = useState<Board | null>(null);
   const [roundIdx, setRoundIdx] = useState(0);
   const [saving, setSaving] = useState(false);
@@ -49,9 +50,9 @@ export default function Editor() {
   const [editingFinal, setEditingFinal] = useState(false);
 
   useEffect(() => {
-    fetch(`${API}/boards/${boardId}`)
-      .then(r => r.json())
-      .then(setBoard);
+    hostFetch(`${API}/boards/${boardId}`)
+      .then(r => { if (!r.ok) throw new Error('Board unavailable'); return r.json(); })
+      .then(setBoard).catch(error => setLoadError(error.message));
   }, [boardId]);
 
   const save = useCallback(async (b: Board) => {
@@ -66,7 +67,7 @@ export default function Editor() {
     setTimeout(() => setSaved(false), 2000);
   }, []);
 
-  if (!board) return <div className="flex items-center justify-center h-screen text-gray-400">Loading...</div>;
+  if (!board) return <div className="flex items-center justify-center h-screen text-gray-400">{loadError || 'Loading...'}</div>;
 
   const round = board.rounds[roundIdx] ?? board.rounds[0];
 

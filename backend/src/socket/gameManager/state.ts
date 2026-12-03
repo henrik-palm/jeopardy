@@ -8,6 +8,7 @@ export { PERMANENT_LOCKOUT };
 // shared resetBuzzerFields helper from here rather than each owning their
 // own copy, since multiple groups need to read/mutate the same GameState
 // objects.
+export const sessionOwners = new Map<string, string>();
 export const sessions = new Map<string, GameState>();
 
 // Internal-only bookkeeping: last time each room saw real activity. Kept as a

@@ -1,56 +1,139 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import express from 'express';
 import type { Server, Socket } from 'socket.io';
-import { isAdmin } from '../src/middleware/adminAuth.js';
-import { registerSocketHandlers } from '../src/socket/socketHandler.js';
-import * as gm from '../src/socket/gameManager.js';
+import { getHostUser, isAdmin, ssoOwnerId } from '../src/middleware/adminAuth.js';
 
-// Exercise the same host entry points used by both dashboards and projections.
-test('proxy mode rejects public host actions and passcode bypasses', () => {
+test('SSO identities isolate boards, games and upload deletion; legacy migration is explicit', async () => {
   const previous = { ...process.env };
-  process.env.PROXY_AUTH_TOKEN = 'server-secret';
-  process.env.HOST_PASSCODE = 'standalone-secret';
+  const dir = await mkdtemp(path.join(tmpdir(), 'jeopardy-accounts-'));
+  Object.assign(process.env, { DATA_DIR: dir, PROXY_AUTH_TOKEN: 'server-secret',
+    HOST_PASSCODE: 'standalone-secret', SSO_ISSUER: 'https://identity.example' });
+  const { registerSocketHandlers } = await import('../src/socket/socketHandler.js');
+  const gm = await import('../src/socket/gameManager.js');
+  const storage = await import('../src/storage/boardStorage.js');
+  const { default: boardsRouter } = await import('../src/routes/boards.js');
+  const { default: mediaRouter } = await import('../src/routes/media.js');
+  const app = express();
+  app.use(express.json());
+  app.use('/boards', boardsRouter);
+  app.use('/media', mediaRouter);
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise<void>(resolve => server.once('listening', resolve));
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+  const base = `http://127.0.0.1:${address.port}`;
+  const headers = (subject: string) => ({ 'x-jeopardy-admin': 'server-secret', 'x-auth-request-user': subject });
   let connect!: (socket: Socket) => void;
   registerSocketHandlers({ on: (_event: string, callback: typeof connect) => { connect = callback; } } as unknown as Server);
-  function client(headers: Record<string, string>) {
-    const handlers = new Map<string, (payload: unknown) => void>();
+  function client(requestHeaders: Record<string, string>) {
+    const handlers = new Map<string, (...args: any[]) => any>();
     const rooms = new Set<string>();
     const events: Array<{ event: string; payload: any }> = [];
-    connect({
-      handshake: { headers }, rooms,
-      on: (event: string, handler: (payload: unknown) => void) => handlers.set(event, handler),
+    connect({ handshake: { headers: requestHeaders }, rooms,
+      on: (event: string, handler: (payload: any) => any) => handlers.set(event, handler),
       join: (room: string) => rooms.add(room),
       emit: (event: string, payload: unknown) => events.push({ event, payload }),
     } as unknown as Socket);
     return { handlers, rooms, events };
   }
-  let room: string | undefined;
+  const created: string[] = [];
   try {
     assert.equal(isAdmin({}, 'standalone-secret'), false);
-    assert.equal(isAdmin({ 'x-jeopardy-admin': 'forged' }), false);
-    assert.equal(isAdmin({ 'x-jeopardy-admin': 'server-secret' }), true);
+    assert.equal(isAdmin({ 'x-jeopardy-admin': 'server-secret' }), false, 'proxy proof without identity is insufficient');
+    assert.equal(isAdmin({ 'x-auth-request-user': 'alice' }), false);
+    assert.equal(isAdmin({ ...headers('alice'), 'x-jeopardy-admin': 'forged' }), false);
+    assert.equal(isAdmin(headers('alice')), true);
+    const aliceId = ssoOwnerId(process.env.SSO_ISSUER!, 'alice');
+    const bobId = ssoOwnerId(process.env.SSO_ISSUER!, 'bob');
+    assert.equal(getHostUser({ ...headers('alice'), 'x-auth-request-email': 'changed@example.com' })!.id, aliceId);
+    const board = await storage.createBoard({ name: 'Alice board' }, aliceId);
+    const other = await storage.createBoard({ name: 'Bob board' }, bobId);
+    const legacy = await storage.createBoard({ name: 'Legacy' });
+    await writeFile(path.join(dir, 'boards', `${legacy.id}.json`), JSON.stringify({ ...legacy, ownerId: undefined }));
+    for (const requestHeaders of [{}, { 'x-auth-request-user': 'alice' }]) {
+      assert.equal((await fetch(`${base}/boards`, { headers: requestHeaders })).status, 401);
+    }
+    const listed = await fetch(`${base}/boards`, { headers: headers('alice') }).then(r => r.json());
+    assert.deepEqual(listed.map((b: any) => b.id), [board.id]);
+    for (const id of [other.id, legacy.id]) {
+      for (const method of ['GET', 'PUT', 'DELETE']) {
+        assert.equal((await fetch(`${base}/boards/${id}`, { method, headers: headers('alice') })).status, 404);
+      }
+    }
+    const imported = await fetch(`${base}/boards`, { method: 'POST',
+      headers: { ...headers('alice'), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Imported', ownerId: bobId }) }).then(r => r.json());
+    assert.equal(imported.ownerId, aliceId);
+    const updated = await fetch(`${base}/boards/${board.id}`, { method: 'PUT',
+      headers: { ...headers('alice'), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Updated', ownerId: bobId }) }).then(r => r.json());
+    assert.equal(updated.ownerId, aliceId);
+    assert.equal(updated.name, 'Updated');
+    assert.equal(await storage.getBoard('../escape'), null);
+
     const publicClient = client({});
-    publicClient.handlers.get('host:create')!({ boardId: 'test', passcode: 'standalone-secret' });
-    assert.equal(publicClient.events.at(-1)?.event, 'error');
+    await publicClient.handlers.get('host:create')!({ boardId: board.id, passcode: 'standalone-secret' });
     assert.equal(publicClient.rooms.size, 0);
-    const admin = client({ 'x-jeopardy-admin': 'server-secret' });
-    admin.handlers.get('host:create')!({ boardId: 'test' });
-    room = admin.events.at(-1)?.payload.roomCode;
+    const alice = client(headers('alice'));
+    await alice.handlers.get('host:create')!({ boardId: board.id });
+    const room = alice.events.at(-1)!.payload.roomCode;
     assert.ok(room);
-    assert.ok(admin.rooms.has(`host:${room}`));
-    publicClient.handlers.get('host:join')!({ roomCode: room });
-    assert.equal(publicClient.rooms.size, 0);
-    const projection = client({ 'x-jeopardy-admin': 'server-secret' });
+    created.push(room);
+    assert.ok(alice.rooms.has(`host:${room}`));
+    assert.equal('ownerId' in alice.events.at(-1)!.payload.state, false, 'identity is not broadcast to players');
+    assert.deepEqual(gm.listOwnedSessions(aliceId), [{ roomCode: room, boardId: board.id, phase: 'lobby' }]);
+    assert.deepEqual(gm.listOwnedSessions(bobId), []);
+    const bob = client(headers('bob'));
+    for (const payload of [{ boardId: board.id }, { boardId: other.id, roomCode: room }]) {
+      await bob.handlers.get('host:create')!(payload);
+      assert.equal(bob.events.at(-1)?.event, 'error');
+      assert.equal(bob.rooms.size, 0);
+    }
+    bob.handlers.get('host:join')!({ roomCode: room });
+    assert.equal(bob.rooms.size, 0);
+    let denial: any;
+    bob.handlers.get('host:set-mode')!({ roomCode: room, mode: 'individual' }, (result: any) => { denial = result; });
+    assert.equal(denial.ok, false);
+    assert.equal(gm.getSession(room)!.mode, 'teams');
+    const projection = client(headers('alice'));
     projection.handlers.get('host:join')!({ roomCode: room });
     assert.ok(projection.rooms.has(`host:${room}`));
+    await projection.handlers.get('host:create')!({ boardId: board.id, roomCode: room });
+    assert.equal(projection.events.at(-1)!.payload.resumed, true);
+    gm.deleteSession(room);
+    assert.deepEqual(gm.listOwnedSessions(aliceId), []);
+
+    const form = new FormData();
+    form.append('file', new Blob(['test audio'], { type: 'audio/mpeg' }), 'clue.mp3');
+    const upload = await fetch(`${base}/media/upload`, { method: 'POST', headers: headers('alice'), body: form }).then(r => r.json());
+    assert.ok(upload.filename);
+    assert.equal((await fetch(`${base}/media/${upload.filename}`, { method: 'DELETE', headers: headers('bob') })).status, 404);
+    assert.equal((await fetch(`${base}/media/${upload.filename}`, { method: 'DELETE', headers: headers('alice') })).status, 204);
+    await writeFile(path.join(dir, 'media', 'legacy.mp3'), 'legacy media');
+    assert.equal((await fetch(`${base}/media/legacy.mp3`, { method: 'DELETE', headers: headers('alice') })).status, 404);
+
+    const migrate = () => promisify(execFile)(process.execPath, ['--import', 'tsx', 'src/migrateOwners.ts', process.env.SSO_ISSUER!, 'alice']);
+    await migrate();
+    await migrate();
+    assert.equal((await storage.getBoard(legacy.id))!.ownerId, aliceId);
+    assert.equal((await storage.getBoard(other.id))!.ownerId, bobId);
+    assert.equal(JSON.parse(await readFile(path.join(dir, 'media-owners', 'legacy.mp3.json'), 'utf8')).ownerId, aliceId);
     delete process.env.PROXY_AUTH_TOKEN;
     assert.equal(isAdmin({}, 'standalone-secret'), true);
     assert.equal(isAdmin({}), false);
+    assert.deepEqual(await storage.listBoards('local'), [], 'standalone cannot read SSO-owned boards');
   } finally {
-    if (room) gm.deleteSession(room);
-    for (const key of ['PROXY_AUTH_TOKEN', 'HOST_PASSCODE']) {
-      if (previous[key] === undefined) delete process.env[key];
-      else process.env[key] = previous[key];
+    created.forEach(room => gm.deleteSession(room));
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    for (const key of ['DATA_DIR', 'PROXY_AUTH_TOKEN', 'HOST_PASSCODE', 'SSO_ISSUER']) {
+      if (previous[key] === undefined) delete process.env[key]; else process.env[key] = previous[key];
     }
+    await rm(dir, { recursive: true, force: true });
   }
 });

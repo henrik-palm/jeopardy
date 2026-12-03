@@ -45,6 +45,7 @@ export interface Round {
   pointValues: number[];
 }
 export interface Board {
+  ownerId?: string;
   id: string;
   name: string;
   rounds: Round[];
