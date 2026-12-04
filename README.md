@@ -39,7 +39,7 @@ A self-hosted, fully customizable Jeopardy game platform. Build your own boards,
 
 The host runs the game from the Host Panel. The board display goes on the main screen (TV/projector). Players connect to the Buzzer page from their phones — no account, no install, just a URL and a name.
 
-If you accidentally close the host tab or browser, reopen the dashboard in the same browser profile and click **Resume game** on the board. Scores, players, and game progress remain on the running server; the browser remembers the room to reconnect to. **Close Room** clears that saved room. Rooms expire after roughly six hours without activity, and server restarts clear all games. If a saved room is no longer available, hosting starts a new game and shows a notice.
+If you accidentally close the host tab or browser, reopen the dashboard and click **Resume game** on the board. With SSO, sign in to the same account on any device to find **My active games**. Standalone passcode mode also lists the shared account’s rooms; the host browser keeps its last room as a recovery hint. Scores, players, and game progress remain on the running server; the browser remembers the room to reconnect to. **Close Room** clears that saved room. Rooms expire after roughly six hours without activity, and server restarts clear all games. If a saved room is no longer available, hosting starts a new game and shows a notice.
 
 Every new game opens in the **lobby**, with **Teams** selected by default. You can switch to **Individual** before starting. Open **Board View** on the projector to show the player QR code, join URL, selected mode, and live roster. Team mode groups players by team and marks captains; unassigned players appear separately. Choose the mode in the host’s lobby setup, let players join, then click **Start game**. At least one player is required. Clues, round changes, and Final Jeopardy become available after starting, and phones switch from the lobby waiting message to normal buzzer mode.
 
@@ -119,7 +119,7 @@ npm run dev
 ## Container deployment
 
 Run independently with Docker Compose, or use the optional Traefik configuration
-with SSO for administration and public player access. See [Container deployment](docs/containers.md)
+with SSO accounts, private owned boards, cross-device game recovery, and public player access. See [Container deployment](docs/containers.md)
 for environment setup, routing, persistent storage, and backups.
 
 ## Deployment (Fly.io — Free Tier)

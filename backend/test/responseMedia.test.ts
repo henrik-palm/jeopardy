@@ -35,8 +35,9 @@ test('answer media persists independently and Final Jeopardy publishes it only o
     assert.equal(session.finalJeopardy?.responseMediaType, 'audio');
     assert.equal(session.finalJeopardy?.response, 'Final answer');
     const updated = await storage.updateBoard(board.id, { name: 'Renamed' });
-    assert.deepEqual(updated?.rounds, board.rounds);
-    assert.deepEqual(updated?.finalJeopardy, board.finalJeopardy);
+    assert.ok(updated && updated !== 'conflict');
+    assert.deepEqual(updated.rounds, board.rounds);
+    assert.deepEqual(updated.finalJeopardy, board.finalJeopardy);
     const legacy = await storage.createBoard({ name: 'Text only', finalJeopardy: { category: 'Final', clue: 'Clue', response: 'Answer' } });
     final.cleanup(room);
     gm.deleteSession(room);

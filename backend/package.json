@@ -8,7 +8,8 @@
     "dev": "tsx watch src/index.ts",
     "test": "tsx --test test/*.test.ts",
     "build": "tsc",
-    "start": "node dist/index.js"
+    "start": "node dist/index.js",
+    "migrate:owners": "node dist/migrateOwners.js"
   },
   "keywords": [
     "jeopardy",

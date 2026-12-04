@@ -92,18 +92,24 @@ Base path: `/api`. Board request bodies are JSON (`Content-Type: application/jso
 
 ### Authentication
 
-Board and media reads do not require authentication. All board and media writes require the `X-Host-Passcode` request header when the server's `HOST_PASSCODE` environment variable is set. Missing or incorrect credentials return `401` with `{ "error": "Invalid or missing host passcode" }`. Development permits writes without the header when no passcode is configured; production requires a passcode or proxy SSO configuration. See `backend/src/middleware/requireHostPasscode.ts`.
+Board reads/writes and media uploads/deletions require host authentication.
+Uploaded media delivery remains public. In standalone mode the `X-Host-Passcode`
+request header must match `HOST_PASSCODE` when configured. Invalid credentials
+return `401` with `{ "error": "Host authentication required", "authMode": "passcode" }`.
+Development permits the shared local account when no passcode is configured;
+production requires a passcode or proxy SSO configuration.
 
-Host socket entry points (`host:create` and `host:join`) also require the passcode
-in their payload when configured. `GET /api/host-auth` checks HTTP authorization
-before the frontend sends those events. Existing per-room host membership gates
-all subsequent host actions.
+Host socket entry points (`host:create` and `host:join`) require the passcode
+in their payload in standalone mode. `GET /api/host-auth` checks HTTP authorization
+before the frontend sends those events. Per-room host membership gates subsequent
+host actions, and ownership checks restrict which rooms can be joined.
 
-With `PROXY_AUTH_TOKEN` configured, the matching `X-Jeopardy-Admin` proxy header
-replaces passcode authorization for both HTTP writes and host socket entry points.
-The protected proxy router adds this header after SSO; the public router removes
-it. In this mode passcodes cannot bypass SSO. See [Container deployment](docs/containers.md)
-for the routing and network trust requirements.
+With `PROXY_AUTH_TOKEN` configured, the matching `X-Jeopardy-Admin` header plus
+verified identity in `X-Auth-Request-User` replaces passcode authorization.
+`SSO_ISSUER` namespaces that identity. Missing SSO identity returns a 401 with
+`authMode: "sso"`; passcodes cannot bypass it. The protected proxy adds verified
+headers after SSO; the public router removes them. See
+[Container deployment](docs/containers.md) for routing and trust requirements.
 
 Keep the passcode in a private environment variable or credential store; do not put its value in board JSON, documentation, or committed scripts.
 
@@ -111,11 +117,12 @@ Keep the passcode in a private environment variable or credential store; do not 
 
 | Method | Path | Body | Response | Notes |
 |---|---|---|---|---|
-| `GET` | `/api/boards` | — | `{ id, name, roundCount, hasFinal, createdAt, updatedAt }[]` | List view for the Dashboard — summary only, not the full round content. |
+| `GET` | `/api/boards` | — | `BoardSummary[]` | Summaries for owned and shared boards, including `isOwner` and `shared`. |
 | `GET` | `/api/boards/:id` | — | `Board` | 404 if not found. Legacy files are normalized to `rounds[]` on the way out (see [Legacy board migration](#legacy-board-migration)). |
 | `POST` | `/api/boards` | `Partial<Board>` (accepts either `rounds` or legacy `categories`/`pointValues`) | `201` + `Board` | Missing fields get defaults (one empty round, `[200,400,600,800,1000]` point values). |
-| `PUT` | `/api/boards/:id` | `Partial<Board>` | `Board` | Shallow-merges onto the existing (normalized) board; 404 if not found. |
-| `DELETE` | `/api/boards/:id` | — | `204` | 404 if not found. |
+| `PUT` | `/api/boards/:id` | `Partial<Board>` | `Board` | Shallow-merges content. A stale `X-Board-Version` header (the last read `updatedAt`) returns 409. |
+| `PATCH` | `/api/boards/:id/sharing` | `{ shared: boolean }` | `{ shared: boolean }` | Only the SSO owner can change sharing. |
+| `DELETE` | `/api/boards/:id` | — | `204` | Only the owner can delete a board. |
 
 #### Content payloads and updates
 
@@ -334,3 +341,29 @@ lobby ──host:start──► playing ──host:end-game (or auto-end)──�
 - **Last round, no Final Jeopardy configured** — the server calls `endGame` itself, setting `phase: 'finished'` and broadcasting the update; every client (host, board, each phone) switches to the shared `Leaderboard` the moment they receive it.
 
 `endGame`/`resumeGame` (via `host:end-game`/`host:resume-game`) let the host do the same thing manually at any time, including mid-Final-Jeopardy (which also tears down the FJ secrets). This is distinct from `host:end`, which deletes the session outright ("Close Room" in the UI) and is irreversible.
+
+
+## SSO account ownership
+
+In proxy mode, host authentication requires `X-Jeopardy-Admin` matching
+`PROXY_AUTH_TOKEN`, a verified stable subject in `X-Auth-Request-User`, and
+`SSO_ISSUER`. The owner ID is `JSON.stringify([issuer, subject])`. Optional
+`X-Auth-Request-Preferred-Username` and `X-Auth-Request-Email` are display fields.
+The proxy must strip client identity headers before adding verified values.
+Standalone passcode/development mode uses owner `local`.
+
+All `/api/boards` operations require host authentication. Boards are private by
+default. An SSO owner can share a board with all signed-in hosts, who can then
+find, read, and edit it. Inaccessible board IDs return 404. Creation sets
+ownership server-side, and only the owner can change sharing or delete the board.
+Legacy boards without `ownerId` belong to the local account until explicitly
+migrated with `migrate:owners`.
+
+`GET /api/host-auth` returns `{ ok, user: { id, name, email?, sso }, games }`,
+where `games` contains only owned `{ roomCode, boardId, phase }` summaries.
+Responses containing account/board data use `Cache-Control: no-store`.
+`host:create` checks board access before creating or resuming; `host:join`
+checks room ownership before granting host socket membership. Room ownership is
+kept outside broadcast game state. Rooms remain ephemeral and single-process.
+Uploads record deletion ownership under `DATA_DIR/media-owners`; media delivery
+remains public. See `docs/containers.md` for proxy setup and legacy migration.

@@ -1,3 +1,4 @@
+import { hostFetch } from '../lib/hostAuth';
 import { emitHostSession } from '../lib/hostSessionAuth';
 import { THEME_MEDIA_ID } from '@shared/mediaControls';
 import { getCompetitors } from '@shared/competitors';
@@ -83,7 +84,7 @@ export default function BoardView() {
       previousPhase = state.phase;
       setGameState(state);
       if (!board && state.boardId) {
-        fetch(`${API}/boards/${state.boardId}`).then(r => r.json()).then(setBoard);
+        hostFetch(`${API}/boards/${state.boardId}`).then(r => r.json()).then(setBoard);
       }
       // Play sound when buzzers first open
       if (state.buzzerState === 'open' && prevBuzzerState.current !== 'open') {

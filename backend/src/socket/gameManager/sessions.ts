@@ -3,7 +3,7 @@ import { randomUUID as uuidv4 } from 'crypto';
 import type { GameState, Player } from '../../types.js';
 import { getStartGameError } from '../../shared/lobby.js';
 import { LIMITS } from '../../shared/limits.js';
-import { sessions, lastActivityAt, resetBuzzerFields } from './state.js';
+import { sessions, sessionOwners, lastActivityAt, resetBuzzerFields } from './state.js';
 
 // ── Session CRUD ─────────────────────────────────────────────────────────────
 
@@ -11,7 +11,7 @@ function generateRoomCode(): string {
   return Math.random().toString(36).substring(2, 7).toUpperCase();
 }
 
-export function createSession(boardId: string): GameState {
+export function createSession(boardId: string, ownerId = 'local'): GameState {
   let roomCode = generateRoomCode();
   while (sessions.has(roomCode)) roomCode = generateRoomCode();
 
@@ -44,6 +44,7 @@ export function createSession(boardId: string): GameState {
     currentRoundIndex: 0,
   };
   sessions.set(roomCode, state);
+  sessionOwners.set(roomCode, ownerId);
   lastActivityAt.set(roomCode, Date.now());
   return state;
 }
@@ -63,6 +64,7 @@ export function getSession(roomCode: string): GameState | undefined {
 
 export function deleteSession(roomCode: string) {
   sessions.delete(roomCode);
+  sessionOwners.delete(roomCode);
   lastActivityAt.delete(roomCode);
 }
 
@@ -149,4 +151,13 @@ export function setPlayerJoinBaseUrl(roomCode: string, value: unknown): boolean 
   } catch {
     return false;
   }
+}
+
+// Ownership stays outside the game state broadcast to anonymous players.
+export function ownsSession(roomCode: string, ownerId: string): boolean {
+  return sessionOwners.get(roomCode) === ownerId;
+}
+export function listOwnedSessions(ownerId: string) {
+  return [...sessions.values()].filter(session => ownsSession(session.roomCode, ownerId))
+    .map(({ roomCode, boardId, phase }) => ({ roomCode, boardId, phase }));
 }

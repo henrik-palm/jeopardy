@@ -8,6 +8,7 @@ services:
       NODE_ENV: production
       PORT: "3001"
       DATA_DIR: /app/data
+      SSO_ISSUER: ${SSO_ISSUER:?Set SSO_ISSUER to the OIDC issuer URL}
       PROXY_AUTH_TOKEN: ${PROXY_AUTH_TOKEN:?Set a random PROXY_AUTH_TOKEN in .env}
       PUBLIC_BASE_URL: https://${PLAYER_HOST:?Set PLAYER_HOST in .env}
     init: true
@@ -31,8 +32,13 @@ services:
       traefik.http.routers.jeopardy-admin.tls: "true"
       traefik.http.routers.jeopardy-admin.tls.certresolver: ${TRAEFIK_CERT_RESOLVER:-myresolver}
       traefik.http.routers.jeopardy-admin.service: jeopardy
-      traefik.http.routers.jeopardy-admin.middlewares: ${ADMIN_AUTH_MIDDLEWARES:-oauth2-errors@docker,forward-auth@docker},jeopardy-admin-token
+      traefik.http.routers.jeopardy-admin.middlewares: jeopardy-clear-identity,${ADMIN_AUTH_MIDDLEWARES:-oauth2-errors@docker,forward-auth@docker},jeopardy-admin-token
       traefik.http.middlewares.jeopardy-admin-token.headers.customrequestheaders.X-Jeopardy-Admin: ${PROXY_AUTH_TOKEN:?Set PROXY_AUTH_TOKEN}
+
+      # Clear browser-supplied identity before forward-auth supplies verified values.
+      traefik.http.middlewares.jeopardy-clear-identity.headers.customrequestheaders.X-Auth-Request-User: ""
+      traefik.http.middlewares.jeopardy-clear-identity.headers.customrequestheaders.X-Auth-Request-Email: ""
+      traefik.http.middlewares.jeopardy-clear-identity.headers.customrequestheaders.X-Auth-Request-Preferred-Username: ""
 
       # OAuth login/callback routes bypass forward-auth, never reaching the app.
       traefik.http.routers.jeopardy-oauth.rule: Host(`${ADMIN_HOST}`) && PathPrefix(`/oauth2/`)
@@ -51,6 +57,9 @@ services:
       traefik.http.routers.jeopardy-players.middlewares: jeopardy-public-headers
       # Remove even a client-supplied admin proof before it reaches the app.
       traefik.http.middlewares.jeopardy-public-headers.headers.customrequestheaders.X-Jeopardy-Admin: ""
+      traefik.http.middlewares.jeopardy-public-headers.headers.customrequestheaders.X-Auth-Request-User: ""
+      traefik.http.middlewares.jeopardy-public-headers.headers.customrequestheaders.X-Auth-Request-Email: ""
+      traefik.http.middlewares.jeopardy-public-headers.headers.customrequestheaders.X-Auth-Request-Preferred-Username: ""
 
 networks:
   proxy:

@@ -1,12 +1,16 @@
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
+import type { BoardSummary } from '@shared/types';
 import { hostFetch } from '../lib/hostAuth';
-import { getHostRoom } from '../lib/hostRoom';
 const API = '/api';
 
-type BoardSummary = { id: string; name: string; roundCount: number; hasFinal: boolean; createdAt: string; updatedAt: string };
+
+type OwnedGame = { roomCode: string; boardId: string; phase: string };
 
 export default function Dashboard() {
+  const [user, setUser] = useState<{ name: string } | null>(null);
+  const [games, setGames] = useState<OwnedGame[]>([]);
+  const [error, setError] = useState('');
   const [boards, setBoards] = useState<BoardSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
@@ -15,10 +19,18 @@ export default function Dashboard() {
   const navigate = useNavigate();
 
   async function fetchBoards() {
-    const res = await fetch(`${API}/boards`);
-    const data = await res.json();
-    setBoards(data);
-    setLoading(false);
+    try {
+      const auth = await hostFetch(`${API}/host-auth`);
+      if (!auth.ok) throw new Error('Sign in to your host account to continue.');
+      const account = await auth.json();
+      setUser(account.user);
+      setGames(account.games ?? []);
+      const res = await hostFetch(`${API}/boards`);
+      if (!res.ok) throw new Error('Could not load boards.');
+      setBoards(await res.json());
+      setError('');
+    } catch (error) { setError((error as Error).message); }
+    finally { setLoading(false); }
   }
 
   useEffect(() => { fetchBoards(); }, []);
@@ -30,6 +42,7 @@ export default function Dashboard() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: newName.trim() }),
     });
+    if (!res.ok) { setError('Could not create board.'); return; }
     const board = await res.json();
     setCreating(false);
     setNewName('');
@@ -46,12 +59,14 @@ export default function Dashboard() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ ...data, id: undefined, createdAt: undefined, updatedAt: undefined }),
     });
+    if (!res.ok) { setError('Could not import board.'); return; }
     const board = await res.json();
     navigate(`/editor/${board.id}`);
   }
 
   async function handleExport(id: string, name: string) {
-    const res = await fetch(`${API}/boards/${id}`);
+    const res = await hostFetch(`${API}/boards/${id}`);
+    if (!res.ok) { setError('Could not export board.'); return; }
     const board = await res.json();
     const blob = new Blob([JSON.stringify(board, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -69,8 +84,15 @@ export default function Dashboard() {
         <h1 className="text-5xl font-black text-center text-jeopardy-gold mb-2 tracking-widest" style={{ textShadow: '2px 2px 0 #000' }}>
           JEOPARDY!
         </h1>
-        <p className="text-center text-gray-400 mb-8">Game Night Host Dashboard</p>
-
+        <p className="text-center text-gray-400 mb-8">{user ? `Signed in as ${user.name}` : 'Game Night Host Dashboard'}</p>
+        {error && <p role="alert" className="text-center text-red-400 mb-4">{error}</p>}
+        {games.length > 0 && <section className="mb-8">
+          <h2 className="text-xl font-bold text-jeopardy-gold mb-3">My active games</h2>
+          <div className="flex gap-3 flex-wrap">{games.map(game => <button key={game.roomCode} className="btn-ghost"
+            onClick={() => navigate(`/host/${game.boardId}?room=${game.roomCode}`)}>
+            Resume {boards.find(board => board.id === game.boardId)?.name ?? 'game'} · {game.roomCode} · {game.phase}
+          </button>)}</div>
+        </section>}
         {/* Actions row */}
         <div className="flex gap-3 mb-8 justify-center flex-wrap">
           <button className="btn-primary text-lg px-6 py-3" onClick={() => setCreating(true)}>
@@ -112,18 +134,26 @@ export default function Dashboard() {
             <p className="text-gray-500">Create your first board to get started.</p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {boards.map(board => (
-              <BoardCard
-                key={board.id}
-                board={board}
-                savedRoom={getHostRoom(board.id)}
-                onEdit={() => navigate(`/editor/${board.id}`)}
-                onHost={() => navigate(`/host/${board.id}`)}
-                onExport={() => handleExport(board.id, board.name)}
-              />
-            ))}
-          </div>
+          [
+            { title: 'My boards', boards: boards.filter(board => board.isOwner) },
+            { title: 'Shared boards', boards: boards.filter(board => !board.isOwner) },
+          ].map(group => group.boards.length > 0 && (
+            <section key={group.title} className="mb-8">
+              <h2 className="text-xl font-bold text-jeopardy-gold mb-3">{group.title}</h2>
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {group.boards.map(board => (
+                  <BoardCard
+                    key={board.id}
+                    board={board}
+                    savedRoom={games.find(game => game.boardId === board.id)?.roomCode ?? null}
+                    onEdit={() => navigate(`/editor/${board.id}`)}
+                    onHost={() => navigate(`/host/${board.id}`)}
+                    onExport={() => handleExport(board.id, board.name)}
+                  />
+                ))}
+              </div>
+            </section>
+          ))
         )}
       </div>
     </div>
@@ -145,7 +175,7 @@ function BoardCard({
       <div>
         <h3 className="text-xl font-bold text-white truncate">{board.name}</h3>
         <p className="text-gray-400 text-sm">Updated {updated}</p>
-        <p className="text-gray-500 text-xs mt-1">{board.roundCount} round{board.roundCount === 1 ? '' : 's'}{board.hasFinal ? ' · Final ✓' : ''}</p>
+        <p className="text-gray-500 text-xs mt-1">{board.roundCount} round{board.roundCount === 1 ? '' : 's'}{board.hasFinal ? ' · Final ✓' : ''}{board.isOwner && board.shared ? ' · Shared' : ''}</p>
         {savedRoom && <p className="text-gray-400 text-sm mt-1">Saved room: {savedRoom}</p>}
       </div>
       <div className="flex gap-2 flex-wrap">

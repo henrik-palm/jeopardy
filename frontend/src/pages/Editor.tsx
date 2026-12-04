@@ -1,7 +1,7 @@
 import { newId } from '../utils/id';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import type { Board, Category, Question, FinalJeopardyBoard, Round } from '@shared/types';
+import type { EditableBoard, Category, Question, FinalJeopardyBoard, Round } from '@shared/types';
 import FinalJeopardyEditor from '../components/final/FinalJeopardyEditor';
 import { hostFetch } from '../lib/hostAuth';
 import MediaEditor from '../components/shared/MediaEditor';
@@ -39,36 +39,75 @@ function duplicateRound(round: Round, doubleValues: boolean): Round {
 export default function Editor() {
   const { boardId } = useParams<{ boardId: string }>();
   const navigate = useNavigate();
-  const [board, setBoard] = useState<Board | null>(null);
+  const [loadError, setLoadError] = useState('');
+  const [board, setBoard] = useState<EditableBoard | null>(null);
   const [roundIdx, setRoundIdx] = useState(0);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  const [sharing, setSharing] = useState(false);
+  const [sharingError, setSharingError] = useState('');
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
   const [editingQuestion, setEditingQuestion] = useState<{ catIdx: number; qIdx: number } | null>(null);
   const [editingFinal, setEditingFinal] = useState(false);
 
   useEffect(() => {
-    fetch(`${API}/boards/${boardId}`)
-      .then(r => r.json())
-      .then(setBoard);
+    hostFetch(`${API}/boards/${boardId}`)
+      .then(r => { if (!r.ok) throw new Error('Board unavailable'); return r.json(); })
+      .then(setBoard).catch(error => setLoadError(error.message));
   }, [boardId]);
 
-  const save = useCallback(async (b: Board) => {
+  async function save(b: EditableBoard) {
+    if (saving || deleting) return;
     setSaving(true);
-    await hostFetch(`${API}/boards/${b.id}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(b),
-    });
-    setSaving(false);
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2000);
-  }, []);
+    setSaved(false);
+    setSaveError('');
+    try {
+      const headers = new Headers({ 'Content-Type': 'application/json' });
+      if (b.updatedAt) headers.set('X-Board-Version', b.updatedAt);
+      const res = await hostFetch(`${API}/boards/${b.id}`, {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({ name: b.name, rounds: b.rounds, finalJeopardy: b.finalJeopardy ?? null }),
+      });
+      if (res.status === 409) throw new Error('Someone saved a newer version. Copy any unsaved changes before reopening the board.');
+      if (res.status === 404) throw new Error('This board is no longer available to you. Your edits are still open here.');
+      if (!res.ok) throw new Error('Could not save the board. Please try again.');
+      const updated: EditableBoard = await res.json();
+      setBoard(current => current?.id === b.id ? { ...current, updatedAt: updated.updatedAt } : current);
+      setSaved(true);
+      setTimeout(() => setSaved(false), 2000);
+    } catch (error) {
+      setSaveError((error as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
 
-  if (!board) return <div className="flex items-center justify-center h-screen text-gray-400">Loading...</div>;
+  if (!board) return <div className="flex items-center justify-center h-screen text-gray-400">{loadError || 'Loading...'}</div>;
 
   const round = board.rounds[roundIdx] ?? board.rounds[0];
+
+  async function changeSharing(shared: boolean) {
+    if (!board || sharing || deleting) return;
+    setSharing(true);
+    setSharingError('');
+    try {
+      const res = await hostFetch(`${API}/boards/${board.id}/sharing`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ shared }),
+      });
+      if (!res.ok) throw new Error('Could not change board sharing. Please try again.');
+      const updated = await res.json();
+      setBoard(current => current?.id === board.id ? { ...current, shared: updated.shared } : current);
+    } catch (error) {
+      setSharingError((error as Error).message);
+    } finally {
+      setSharing(false);
+    }
+  }
 
   function updateRound(fn: (r: Round) => Round) {
     const rounds = [...board!.rounds];
@@ -174,7 +213,7 @@ export default function Editor() {
   }
 
   async function deleteBoard() {
-    if (!board || saving || deleting) return;
+    if (!board || saving || sharing || deleting) return;
     if (!window.confirm(`Delete "${board.name}"? This will permanently delete the entire board and cannot be undone.`)) return;
 
     setDeleting(true);
@@ -220,6 +259,16 @@ export default function Editor() {
         </div>
       </div>
 
+      {board.canShare && (
+        <label className="flex items-center gap-2 bg-gray-900 border-b border-gray-800 px-4 py-2 text-sm text-gray-300">
+          <input type="checkbox" checked={board.shared === true} disabled={sharing || deleting}
+            onChange={e => void changeSharing(e.target.checked)} />
+          Allow all signed-in hosts to find, edit, and host this board
+        </label>
+      )}
+      {sharingError && <p role="alert" className="px-4 py-2 text-sm text-red-400">{sharingError}</p>}
+      {saveError && <p role="alert" className="px-4 py-2 text-sm text-red-400">{saveError}</p>}
+
       {/* Round tabs */}
       <div className="px-4 py-2 bg-gray-900 border-b border-gray-800 flex gap-2 items-center flex-wrap">
         {board.rounds.map((r, i) => (
@@ -248,11 +297,11 @@ export default function Editor() {
             onClick={removeRound}
             disabled={board.rounds.length <= 1}
           >Remove round</button>
-          <button
+          {board.isOwner && <button
             className="text-xs text-red-400 hover:text-red-200 px-2 py-1 disabled:opacity-30 disabled:cursor-not-allowed"
             onClick={deleteBoard}
-            disabled={saving || deleting}
-          >{deleting ? 'Deleting...' : 'Delete board'}</button>
+            disabled={saving || sharing || deleting}
+          >{deleting ? 'Deleting...' : 'Delete board'}</button>}
         </div>
       </div>
       {deleteError && <p role="alert" className="px-4 py-2 text-sm text-red-400">{deleteError}</p>}
