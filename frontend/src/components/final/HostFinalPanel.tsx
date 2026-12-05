@@ -1,3 +1,7 @@
+import { ignoresHostShortcut } from '../../utils/questionShortcuts';
+import type { HostCommand } from '@shared/hostStage';
+import { useMobileHost } from '../../hooks/useMobileHost';
+import HostClueLayout from '../host/HostClueLayout';
 import ResponseMedia from '../shared/ResponseMedia';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { socket } from '../../socket';
@@ -11,8 +15,8 @@ interface HostState {
   drafts: Record<string, string>;
 }
 
-export default function HostFinalPanel({ roomCode, gameState, board, mediaControls }: {
-  roomCode: string; gameState: GameState; board: Board; mediaControls?: ReactNode;
+export default function HostFinalPanel({ roomCode, gameState, board, mediaControls, runCommand, shortcutsEnabled = true }: {
+  roomCode: string; gameState: GameState; board: Board; mediaControls?: ReactNode; runCommand?: HostCommand; shortcutsEnabled?: boolean;
 }) {
   const fj = gameState.finalJeopardy!;
   const [hostState, setHostState] = useState<HostState>({ wagers: {}, answers: {}, drafts: {} });
@@ -20,16 +24,25 @@ export default function HostFinalPanel({ roomCode, gameState, board, mediaContro
   const [overrideWager, setOverrideWager] = useState('');
   const [overrideAnswer, setOverrideAnswer] = useState('');
   const [error, setError] = useState('');
-  const actionsRef = useRef<HTMLElement>(null);
+  const mobile = useMobileHost();
+  const actionsRef = useRef<HTMLDivElement>(null);
   const remainingMs = useCountdown(fj.deadline, fj.serverNow, 'second');
   const current = fj.contestants[fj.revealIndex];
+  const currentWager = current ? hostState.wagers[current.playerId] ?? fj.currentReveal?.wager ?? fj.revealed[current.playerId]?.wager ?? 0 : 0;
+  const currentAnswer = current ? hostState.answers[current.playerId] ?? fj.currentReveal?.answer ?? fj.revealed[current.playerId]?.answer : undefined;
   const missing = fj.contestants.filter(c => !c.hasWagered);
   const submitted = fj.contestants.filter(c => c.hasAnswered).length;
   const isLast = fj.revealIndex >= fj.contestants.length - 1;
   const judging = fj.stage === 'reveal' && fj.revealStep === 'answer' && !!current;
   const contestantLabel = gameState.mode === 'teams' ? 'Team' : 'Contestant';
   const contestantPlural = gameState.mode === 'teams' ? 'teams' : 'contestants';
-  const emit = (event: string, extra = {}) => socket.emit(event, { roomCode, ...extra });
+  const emit: HostCommand = (event, extra = {}, onSuccess) => {
+    if (runCommand) runCommand(event, extra, onSuccess);
+    else {
+      socket.emit(event, { roomCode, ...extra });
+      onSuccess?.();
+    }
+  };
 
   useEffect(() => {
     function update(state: HostState) { setHostState(state); }
@@ -44,8 +57,8 @@ export default function HostFinalPanel({ roomCode, gameState, board, mediaContro
   }, [roomCode]);
 
   useEffect(() => {
-    actionsRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true });
-  }, [roomCode, fj.stage, fj.revealIndex, fj.revealStep]);
+    if (!mobile) actionsRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true });
+  }, [roomCode, fj.stage, fj.revealIndex, fj.revealStep, mobile]);
 
   let nextEvent: string | undefined;
   let nextLabel = '';
@@ -69,9 +82,8 @@ export default function HostFinalPanel({ roomCode, gameState, board, mediaContro
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      const target = event.target as HTMLElement | null;
-      if (event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey ||
-        target?.closest('input, textarea, select, [contenteditable="true"]') || gameState.phase !== 'playing') return;
+      if (!shortcutsEnabled || event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey ||
+        ignoresHostShortcut(event.target) || gameState.phase !== 'playing') return;
       const space = event.code === 'Space' || event.key === ' ';
       if (nextEvent && !waitingForWagers && ((shortcut === 'Space' && space) || (shortcut === 'R' && event.key.toLowerCase() === 'r'))) {
         event.preventDefault(); emit(nextEvent);
@@ -81,7 +93,7 @@ export default function HostFinalPanel({ roomCode, gameState, board, mediaContro
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [roomCode, nextEvent, waitingForWagers, shortcut, judging, current?.playerId, gameState.phase]);
+  }, [roomCode, nextEvent, waitingForWagers, shortcut, judging, current?.playerId, gameState.phase, runCommand, shortcutsEnabled]);
 
   const title = fj.stage === 'intro' ? 'Ready for Final Jeopardy'
     : fj.stage === 'wagering' ? (missing.length ? 'Waiting for wagers' : 'All wagers are in')
@@ -110,24 +122,68 @@ export default function HostFinalPanel({ roomCode, gameState, board, mediaContro
     }
     const answer = !canEditWager ? overrideAnswer : undefined;
     if (wager === undefined && answer === undefined) { setError('Enter a wager.'); return; }
-    emit(E.HOST_FJ_SET_FOR_PLAYER, { playerId: selected.playerId, wager, answer });
-    setOverridePlayerId(''); setOverrideWager(''); setOverrideAnswer(''); setError('');
+    emit(E.HOST_FJ_SET_FOR_PLAYER, { playerId: selected.playerId, wager, answer }, () => {
+      setOverridePlayerId(''); setOverrideWager(''); setOverrideAnswer(''); setError('');
+    });
   }
   const primary = 'w-full rounded-lg bg-jeopardy-gold px-4 py-3 font-bold text-jeopardy-dark hover:brightness-110 disabled:opacity-40 disabled:cursor-not-allowed';
 
-  return <div className="space-y-4">
-    <section ref={actionsRef} aria-label="Question actions" className="space-y-2">
+  return <HostClueLayout keepInView={fj.stage + ':' + fj.revealIndex + ':' + fj.revealStep} actions={
+    <div ref={actionsRef} className="host-clue-dock space-y-2">
       <h2 className="text-xs font-bold uppercase tracking-wider text-gray-400">Final Jeopardy actions</h2>
       {judging ? <div className="flex gap-2">
-        <button className="flex-1 rounded-lg bg-green-600 hover:bg-green-500 py-3 font-bold" onClick={() => emit(E.HOST_FJ_JUDGE, { playerId: current.playerId, correct: true })}>✓ Accept (Y)</button>
-        <button className="flex-1 rounded-lg bg-red-600 hover:bg-red-500 py-3 font-bold" onClick={() => emit(E.HOST_FJ_JUDGE, { playerId: current.playerId, correct: false })}>✗ Reject (N)</button>
-      </div> : nextEvent ? <button className={primary} disabled={waitingForWagers} onClick={() => emit(nextEvent!)}>{nextLabel} ({shortcut})</button>
+        <button className="host-ruling bg-green-800 hover:bg-green-700" onClick={() => emit(E.HOST_FJ_JUDGE, { playerId: current.playerId, correct: true })}>{mobile ? <>Correct · +{currentWager}</> : '✓ Accept (Y)'}</button>
+        <button className="host-ruling bg-red-800 hover:bg-red-700" onClick={() => emit(E.HOST_FJ_JUDGE, { playerId: current.playerId, correct: false })}>{mobile ? <>Incorrect · −{currentWager}</> : '✗ Reject (N)'}</button>
+      </div> : nextEvent ? <button className={primary} disabled={waitingForWagers} onClick={() => emit(nextEvent!)}>{nextLabel}<span className="host-desktop-shortcut"> ({shortcut})</span></button>
         : fj.stage === 'answering' ? <div className="rounded-lg bg-gray-800 p-3 text-center text-gray-300">Waiting for the answer timer…</div>
         : fj.stage === 'final' ? <button className={primary} onClick={() => { if (confirm('End the game and show the leaderboard?')) emit(E.HOST_END_GAME); }}>End Game</button> : null}
+    </div>}>
+
+    <section aria-label="Question status" className="rounded-xl border border-yellow-700 bg-gray-950/50 p-4 space-y-3">
+      <div role="status">
+        <div className="text-xs uppercase tracking-wider text-gray-400 mb-1">Final Jeopardy · Buzzers closed</div>
+        <div className="font-bold text-lg text-jeopardy-gold">{title}</div>
+        <p className="host-status-hint text-sm text-gray-300 mt-1">{hint}</p>
+      </div>
+      {fj.stage === 'answering' && remainingMs != null && <div role="timer" aria-label="Final answer countdown" className="text-3xl font-black text-jeopardy-gold tabular-nums">{Math.ceil(remainingMs / 1000)}s</div>}
+      <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-400">
+        <span>Wagers: {fj.contestants.length - missing.length}/{fj.contestants.length}</span>
+        <span>Answers: {submitted}/{fj.contestants.length}</span>
+        <span>Judged: {Object.keys(fj.revealed).length}/{fj.contestants.length}</span>
+      </div>
+      {fj.stage === 'reveal' && current && <div className="rounded-lg border border-yellow-700 bg-gray-800 p-3 space-y-2">
+        <div className="font-bold text-jeopardy-gold">{current.playerName}</div>
+        <div className="text-sm">Wager: {hostState.wagers[current.playerId] ?? fj.currentReveal?.wager ?? fj.revealed[current.playerId]?.wager ?? '—'}</div>
+        <p className="whitespace-pre-wrap break-words text-sm">Answer: {currentAnswer || 'No answer submitted'}</p>
+        {fj.revealed[current.playerId] && <div className="font-bold text-sm">{fj.revealed[current.playerId].correct ? 'Accepted' : 'Rejected'} · {fj.revealed[current.playerId].correct ? '+' : '−'}{fj.revealed[current.playerId].wager}</div>}
+      </div>}
+      <details className="host-disclosure text-sm text-slate-300">
+        <summary>{fj.contestants.length} {contestantPlural} · Submissions (host only)</summary>
+        <div className="mt-3 space-y-2">{fj.contestants.map(c => <div key={c.playerId} className="bg-gray-800 rounded-lg p-3 text-sm space-y-1">
+          <div className="font-bold">{c.playerName}</div>
+          <div className="text-gray-400">Wager: {hostState.wagers[c.playerId] ?? fj.revealed[c.playerId]?.wager ?? (c.hasWagered ? 'Submitted' : 'Waiting')}</div>
+          <div className="whitespace-pre-wrap break-words">Answer: {hostState.answers[c.playerId] ?? fj.revealed[c.playerId]?.answer ?? (hostState.drafts[c.playerId] ? `Typing: ${hostState.drafts[c.playerId]}` : c.hasAnswered ? 'Submitted' : 'Waiting')}</div>
+        </div>)}</div>
+      </details>
+    </section>
+
+    {board.finalJeopardy && <section aria-label="Question information" className={`host-question-info space-y-3 ${judging ? 'host-judging' : ''}`}>
+      <h2 className="text-xs font-bold uppercase tracking-wider text-gray-400">{board.finalJeopardy.category}</h2>
+      <div className="host-clue-copy bg-gray-800 rounded-lg p-4 text-lg leading-relaxed break-words">
+        <div className="text-xs text-gray-400 uppercase mb-2">Clue · {['intro', 'wagering'].includes(fj.stage) ? 'Host only' : 'Shown on board'}</div>
+        {board.finalJeopardy.clue}
+        {board.finalJeopardy.mediaType === 'image' && board.finalJeopardy.mediaUrl && <img src={board.finalJeopardy.mediaUrl} alt="Clue image"
+          className="mt-3 max-h-80 w-full rounded-lg object-contain" />}
+      </div>
+      <div className="host-expected-answer bg-green-950 border border-green-700 rounded-lg p-4 text-lg text-green-300 leading-relaxed break-words">
+        <div className="text-xs text-green-400 uppercase mb-2">Correct answer · {['response', 'final'].includes(fj.stage) ? 'Shown on board' : 'Host only'}</div>
+        {board.finalJeopardy.response}<ResponseMedia {...board.finalJeopardy} staticOnly />
+      </div>
+    </section>}
       {mediaControls}
       {(waitingForWagers || editable.length > 0 || (fj.stage === 'reveal' && fj.revealStep === 'judged') || fj.stage === 'final') &&
-        <details className="text-sm text-gray-400">
-          <summary className="cursor-pointer py-1 hover:text-white">More controls</summary>
+        <details className="host-disclosure text-sm text-slate-300">
+          <summary>{mobile && waitingForWagers ? 'Manage missing wagers' : 'More controls'}</summary>
           <div className="mt-2 space-y-3">
             {waitingForWagers && <div className="space-y-2">
               <p className="text-sm text-orange-300">Continue without {missing.length} missing wager(s). Each missing wager will be set to 0.</p>
@@ -146,7 +202,7 @@ export default function HostFinalPanel({ roomCode, gameState, board, mediaContro
                 {editable.map(c => <option key={c.playerId} value={c.playerId}>{c.playerName}</option>)}
               </select>
               {selected && <>
-                {canEditWager ? <label className="block">Wager · 0–{selected.maxWager}<input aria-label="Contestant wager" className="input-field w-full mt-1" type="number" min={0} max={selected.maxWager} step={1} required value={overrideWager} onChange={event => setOverrideWager(event.target.value)} /></label>
+                {canEditWager ? <label className="block">Wager · 0–{selected.maxWager}<input aria-label="Contestant wager" className="input-field w-full mt-1" type="number" inputMode="numeric" min={0} max={selected.maxWager} step={1} required value={overrideWager} onChange={event => setOverrideWager(event.target.value)} /></label>
                   : <label className="block">Answer<textarea aria-label="Contestant answer" className="input-field w-full mt-1" value={overrideAnswer} onChange={event => setOverrideAnswer(event.target.value)} /></label>}
                 <button className="btn-ghost w-full text-sm">Save {canEditWager ? 'Wager' : 'Answer'}</button>
               </>}
@@ -154,48 +210,5 @@ export default function HostFinalPanel({ roomCode, gameState, board, mediaContro
             </form>}
           </div>
         </details>}
-    </section>
-
-    <section aria-label="Question status" className="rounded-xl border border-yellow-700 bg-gray-950/50 p-4 space-y-3">
-      <div role="status">
-        <div className="text-xs uppercase tracking-wider text-gray-400 mb-1">Final Jeopardy · Buzzers closed</div>
-        <div className="font-bold text-lg text-jeopardy-gold">{title}</div>
-        <p className="text-sm text-gray-300 mt-1">{hint}</p>
-      </div>
-      {fj.stage === 'answering' && remainingMs != null && <div role="timer" aria-label="Final answer countdown" className="text-3xl font-black text-jeopardy-gold tabular-nums">{Math.ceil(remainingMs / 1000)}s</div>}
-      <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-400">
-        <span>Wagers: {fj.contestants.length - missing.length}/{fj.contestants.length}</span>
-        <span>Answers: {submitted}/{fj.contestants.length}</span>
-        <span>Judged: {Object.keys(fj.revealed).length}/{fj.contestants.length}</span>
-      </div>
-      {fj.stage === 'reveal' && current && <div className="rounded-lg border border-yellow-700 bg-gray-800 p-3 space-y-2">
-        <div className="font-bold text-jeopardy-gold">{current.playerName}</div>
-        <div className="text-sm">Wager: {hostState.wagers[current.playerId] ?? fj.currentReveal?.wager ?? fj.revealed[current.playerId]?.wager ?? '—'}</div>
-        <p className="whitespace-pre-wrap break-words text-sm">Answer: {hostState.answers[current.playerId] ?? fj.currentReveal?.answer ?? fj.revealed[current.playerId]?.answer ?? '—'}</p>
-        {fj.revealed[current.playerId] && <div className="font-bold text-sm">{fj.revealed[current.playerId].correct ? 'Accepted' : 'Rejected'} · {fj.revealed[current.playerId].correct ? '+' : '−'}{fj.revealed[current.playerId].wager}</div>}
-      </div>}
-      <details className="text-sm text-gray-300">
-        <summary className="cursor-pointer">{fj.contestants.length} {contestantPlural} · Submissions (host only)</summary>
-        <div className="mt-3 space-y-2">{fj.contestants.map(c => <div key={c.playerId} className="bg-gray-800 rounded-lg p-3 text-sm space-y-1">
-          <div className="font-bold">{c.playerName}</div>
-          <div className="text-gray-400">Wager: {hostState.wagers[c.playerId] ?? fj.revealed[c.playerId]?.wager ?? (c.hasWagered ? 'Submitted' : 'Waiting')}</div>
-          <div className="whitespace-pre-wrap break-words">Answer: {hostState.answers[c.playerId] ?? fj.revealed[c.playerId]?.answer ?? (hostState.drafts[c.playerId] ? `Typing: ${hostState.drafts[c.playerId]}` : c.hasAnswered ? 'Submitted' : 'Waiting')}</div>
-        </div>)}</div>
-      </details>
-    </section>
-
-    {board.finalJeopardy && <section aria-label="Question information" className="space-y-3">
-      <h2 className="text-xs font-bold uppercase tracking-wider text-gray-400">{board.finalJeopardy.category}</h2>
-      <div className="bg-gray-800 rounded-lg p-4 text-lg leading-relaxed break-words">
-        <div className="text-xs text-gray-400 uppercase mb-2">Clue · {['intro', 'wagering'].includes(fj.stage) ? 'Host only' : 'Shown on board'}</div>
-        {board.finalJeopardy.clue}
-        {board.finalJeopardy.mediaType === 'image' && board.finalJeopardy.mediaUrl && <img src={board.finalJeopardy.mediaUrl} alt="Clue image"
-          className="mt-3 max-h-80 w-full rounded-lg object-contain" />}
-      </div>
-      <div className="bg-green-950 border border-green-700 rounded-lg p-4 text-lg text-green-300 leading-relaxed break-words">
-        <div className="text-xs text-green-400 uppercase mb-2">Correct answer · {['response', 'final'].includes(fj.stage) ? 'Shown on board' : 'Host only'}</div>
-        {board.finalJeopardy.response}<ResponseMedia {...board.finalJeopardy} staticOnly />
-      </div>
-    </section>}
-  </div>;
+  </HostClueLayout>;
 }

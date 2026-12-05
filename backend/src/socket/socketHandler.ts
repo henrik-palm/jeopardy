@@ -6,7 +6,7 @@ import * as boardStorage from '../storage/boardStorage.js';
 import { registerFinalHandlers, cleanup as cleanupFinal } from './finalJeopardy.js';
 import { canAccessBoard, getHostUser } from '../middleware/adminAuth.js';
 import { ensureLegacyOwnership } from '../storage/legacyOwnership.js';
-import { onHost } from './hostAuth.js';
+import { hostActionUnavailable, hostStageChanged, onHost } from './hostAuth.js';
 import { SOCKET_EVENTS } from '../shared/socketEvents.js';
 import { getStartGameError } from '../shared/lobby.js';
 import { LIMITS } from '../shared/limits.js';
@@ -32,7 +32,7 @@ function isRateLimited(socketId: string): boolean {
 // Tear down a room and notify connected clients.
 function endRoom(io: Server, roomCode: string) {
   buzzOpenedAt.delete(roomCode);
-  io.to(roomCode).emit(SOCKET_EVENTS.GAME_ENDED);
+  io.to(roomCode).emit(SOCKET_EVENTS.GAME_ENDED, { roomCode });
   cleanupFinal(roomCode);
   gm.deleteSession(roomCode);
 }
@@ -174,6 +174,7 @@ export function registerSocketHandlers(io: Server) {
           socket.emit('error', { message: 'Room not found' });
           return;
         }
+        if (socket.disconnected) return;
         const existing = roomCode ? gm.getSession(roomCode) : undefined;
         const resumed = existing?.boardId === boardId;
         const session = resumed ? existing! : gm.createSession(boardId, user.id);
@@ -291,9 +292,10 @@ export function registerSocketHandlers(io: Server) {
       io.to(roomCode).emit(SOCKET_EVENTS.GAME_STATE, gm.getSession(roomCode));
     });
 
-    onHost(socket, SOCKET_EVENTS.HOST_DD_START_TIMER, ({ roomCode }: { roomCode: string }) => {
-      if (!gm.startDailyDoubleTimer(roomCode)) return;
+    onHost(socket, SOCKET_EVENTS.HOST_DD_START_TIMER, ({ roomCode }: { roomCode: string }, ack) => {
+      if (!gm.startDailyDoubleTimer(roomCode)) return ack?.(hostActionUnavailable);
       io.to(roomCode).emit(SOCKET_EVENTS.GAME_STATE, gm.getSession(roomCode));
+      ack?.({ ok: true });
     });
 
     onHost(socket, SOCKET_EVENTS.HOST_LOBBY_BUZZER, ({ roomCode, action }: { roomCode: string; action: 'open' | 'reset' }, ack) => {
@@ -305,65 +307,73 @@ export function registerSocketHandlers(io: Server) {
     });
 
     // ── HOST: open buzzer ────────────────────────────────────────────────
-    onHost(socket, SOCKET_EVENTS.HOST_ENABLE_BUZZER, ({ roomCode }: { roomCode: string }) => {
-      if (!gm.enableBuzzer(roomCode)) return;
+    onHost(socket, SOCKET_EVENTS.HOST_ENABLE_BUZZER, ({ roomCode }: { roomCode: string }, ack) => {
+      if (!gm.enableBuzzer(roomCode)) return ack?.(hostActionUnavailable);
       buzzOpenedAt.set(roomCode, Date.now());
       io.to(roomCode).emit(SOCKET_EVENTS.BUZZER_OPEN);
       io.to(roomCode).emit(SOCKET_EVENTS.GAME_STATE, gm.getSession(roomCode));
+      ack?.({ ok: true });
     });
 
     // ── HOST: reset buzzer (allow re-buzz) ───────────────────────────────
-    onHost(socket, SOCKET_EVENTS.HOST_RESET_BUZZER, ({ roomCode }: { roomCode: string }) => {
-      if (!gm.resetBuzzer(roomCode)) return;
+    onHost(socket, SOCKET_EVENTS.HOST_RESET_BUZZER, ({ roomCode }: { roomCode: string }, ack) => {
+      if (!gm.resetBuzzer(roomCode)) return ack?.(hostActionUnavailable);
       buzzOpenedAt.set(roomCode, Date.now());
       io.to(roomCode).emit(SOCKET_EVENTS.BUZZER_OPEN);
       io.to(roomCode).emit(SOCKET_EVENTS.GAME_STATE, gm.getSession(roomCode));
+      ack?.({ ok: true });
     });
 
     // ── HOST: lock buzzer ────────────────────────────────────────────────
-    onHost(socket, SOCKET_EVENTS.HOST_LOCK_BUZZER, ({ roomCode }: { roomCode: string }) => {
-      gm.lockBuzzer(roomCode);
+    onHost(socket, SOCKET_EVENTS.HOST_LOCK_BUZZER, ({ roomCode }: { roomCode: string }, ack) => {
+      if (!gm.lockBuzzer(roomCode)) return ack?.(hostActionUnavailable);
       io.to(roomCode).emit(SOCKET_EVENTS.BUZZER_LOCKED);
       io.to(roomCode).emit(SOCKET_EVENTS.GAME_STATE, gm.getSession(roomCode));
+      ack?.({ ok: true });
     });
 
     // ── HOST: open a question ────────────────────────────────────────────
-    onHost(socket, SOCKET_EVENTS.HOST_OPEN_QUESTION, ({ roomCode, questionId, isDailyDouble }: { roomCode: string; questionId: string; isDailyDouble: boolean }) => {
+    onHost(socket, SOCKET_EVENTS.HOST_OPEN_QUESTION, ({ roomCode, questionId, isDailyDouble }: { roomCode: string; questionId: string; isDailyDouble: boolean }, ack) => {
       if (!gm.openQuestion(roomCode, questionId, isDailyDouble)) {
-        if (gm.getSession(roomCode)?.phase === 'lobby') socket.emit('error', { message: 'Press Start game before selecting a question' });
+        const message = gm.getSession(roomCode)?.phase === 'lobby' ? 'Press Start game before selecting a question' : hostActionUnavailable.error;
+        if (ack) return ack({ ok: false, error: message });
+        if (gm.getSession(roomCode)?.phase === 'lobby') socket.emit('error', { message });
         return;
       }
       io.to(roomCode).emit(SOCKET_EVENTS.GAME_STATE, gm.getSession(roomCode));
+      ack?.({ ok: true });
     });
 
     // Selection only previews the card; activation starts contestant wagering.
-    onHost(socket, SOCKET_EVENTS.HOST_ACTIVATE_DD, ({ roomCode, boardHighValue }: { roomCode: string; boardHighValue: number }) => {
+    onHost(socket, SOCKET_EVENTS.HOST_ACTIVATE_DD, ({ roomCode, boardHighValue }: { roomCode: string; boardHighValue: number }, ack) => {
       const session = gm.getSession(roomCode);
       if (!session?.activeQuestionId || session.phase !== 'playing' || session.finalJeopardy ||
           session.dailyDoubleRevealed || session.dailyDouble || session.clueVisible ||
-          !Number.isFinite(boardHighValue) || boardHighValue < 0) return;
+          !Number.isFinite(boardHighValue) || boardHighValue < 0) return ack?.(hostActionUnavailable);
       const lastCorrect = session.lastCorrectPlayerId;
       const submitter = lastCorrect ? wagerPlayerId(session, lastCorrect) : null;
       const hasDevice = !!submitter && [...socketPlayers.values()]
         .some(v => v.roomCode === roomCode && v.playerId === submitter);
       gm.startDailyDoubleWager(roomCode, lastCorrect, boardHighValue, hasDevice);
       io.to(roomCode).emit(SOCKET_EVENTS.GAME_STATE, session);
+      ack?.({ ok: true });
     });
 
     // ── HOST: fallback pick of the Daily Double contestant ────────────────
-    onHost(socket, SOCKET_EVENTS.HOST_DD_PICK_PLAYER, ({ roomCode, playerId }: { roomCode: string; playerId: string }) => {
+    onHost(socket, SOCKET_EVENTS.HOST_DD_PICK_PLAYER, ({ roomCode, playerId }: { roomCode: string; playerId: string }, ack) => {
       const session = gm.getSession(roomCode);
       const submitter = session ? wagerPlayerId(session, playerId) : null;
       const hasDevice = [...socketPlayers.values()].some(v => v.roomCode === roomCode && v.playerId === submitter);
-      gm.pickDDContestant(roomCode, playerId, hasDevice);
+      if (!gm.pickDDContestant(roomCode, playerId, hasDevice)) return ack?.(hostActionUnavailable);
       io.to(roomCode).emit(SOCKET_EVENTS.GAME_STATE, gm.getSession(roomCode));
+      ack?.({ ok: true });
     });
 
     // ── HOST: correct/enter a Daily Double wager on behalf of a player ────
     onHost(socket, SOCKET_EVENTS.HOST_DD_OVERRIDE_WAGER, ({ roomCode, amount }: { roomCode: string; amount: number }, ack?: (res: { ok: boolean; error?: string }) => void) => {
       const res = gm.overrideDDWager(roomCode, amount);
+      if (res.ok) io.to(roomCode).emit(SOCKET_EVENTS.GAME_STATE, gm.getSession(roomCode));
       ack?.(res);
-      io.to(roomCode).emit(SOCKET_EVENTS.GAME_STATE, gm.getSession(roomCode));
     });
 
     // ── PLAYER: submit a Daily Double wager ────────────────────────────────
@@ -376,33 +386,35 @@ export function registerSocketHandlers(io: Server) {
     });
 
     // ── HOST: reveal DD clue (after DD splash screen) ────────────────────
-    onHost(socket, SOCKET_EVENTS.HOST_REVEAL_DD, async ({ roomCode }: { roomCode: string }) => {
+    onHost(socket, SOCKET_EVENTS.HOST_REVEAL_DD, async ({ roomCode }: { roomCode: string }, ack, isCurrent) => {
       const session = gm.getSession(roomCode);
-      if (!session?.activeQuestionId) return;
+      if (!session?.activeQuestionId) return ack?.(hostActionUnavailable);
       const questionId = session.activeQuestionId;
       const board = await boardStorage.getBoard(session.boardId);
-      if (gm.getSession(roomCode) !== session || session.activeQuestionId !== questionId) return;
+      if (!isCurrent() || gm.getSession(roomCode) !== session || session.activeQuestionId !== questionId) return ack?.(hostStageChanged);
       const question = board?.rounds[session.currentRoundIndex]?.categories
         .flatMap(category => category.questions).find(question => question.id === questionId);
-      if (!gm.revealDailyDouble(roomCode, !!question?.clueAudioUrl)) return;
+      if (!gm.revealDailyDouble(roomCode, !!question?.clueAudioUrl)) return ack?.(hostActionUnavailable);
       io.to(roomCode).emit(SOCKET_EVENTS.GAME_STATE, gm.getSession(roomCode));
+      ack?.({ ok: true });
     });
 
-    onHost(socket, SOCKET_EVENTS.HOST_REVEAL_CLUE, async ({ roomCode }: { roomCode: string }) => {
+    onHost(socket, SOCKET_EVENTS.HOST_REVEAL_CLUE, async ({ roomCode }: { roomCode: string }, ack, isCurrent) => {
       const session = gm.getSession(roomCode);
-      if (!session?.activeQuestionId) return;
+      if (!session?.activeQuestionId) return ack?.(hostActionUnavailable);
       const questionId = session.activeQuestionId;
       const board = await boardStorage.getBoard(session.boardId);
       // The host may have closed or replaced the clue while the board loaded.
-      if (gm.getSession(roomCode) !== session || session.activeQuestionId !== questionId) return;
+      if (!isCurrent() || gm.getSession(roomCode) !== session || session.activeQuestionId !== questionId) return ack?.(hostStageChanged);
       const question = board?.rounds[session.currentRoundIndex]?.categories
         .flatMap(category => category.questions).find(question => question.id === questionId);
-      if (!gm.revealClue(roomCode, question?.mediaUrl ? question.mediaType : undefined, !!question?.clueAudioUrl, question?.clue)) return;
+      if (!gm.revealClue(roomCode, question?.mediaUrl ? question.mediaType : undefined, !!question?.clueAudioUrl, question?.clue)) return ack?.(hostActionUnavailable);
       if (session.buzzerState === 'open') {
         buzzOpenedAt.set(roomCode, Date.now());
         io.to(roomCode).emit(SOCKET_EVENTS.BUZZER_OPEN);
       }
       io.to(roomCode).emit(SOCKET_EVENTS.GAME_STATE, gm.getSession(roomCode));
+      ack?.({ ok: true });
     });
 
     onHost(socket, SOCKET_EVENTS.HOST_CLUE_RECORDING_ENDED,
@@ -417,17 +429,18 @@ export function registerSocketHandlers(io: Server) {
       });
 
     // ── HOST: show response on board view ────────────────────────────────
-    onHost(socket, SOCKET_EVENTS.HOST_SHOW_RESPONSE, ({ roomCode }: { roomCode: string }) => {
-      gm.showResponse(roomCode);
+    onHost(socket, SOCKET_EVENTS.HOST_SHOW_RESPONSE, ({ roomCode }: { roomCode: string }, ack) => {
+      if (!gm.showResponse(roomCode)) return ack?.(hostActionUnavailable);
       io.to(roomCode).emit(SOCKET_EVENTS.GAME_STATE, gm.getSession(roomCode));
+      ack?.({ ok: true });
     });
 
     // ── HOST: close/dismiss a question ───────────────────────────────────
     // After closing, auto-ends the game only when the just-completed round
     // was the last one AND the board has no Final Jeopardy configured — with
     // FJ, or on an earlier round, the host is prompted client-side instead.
-    onHost(socket, SOCKET_EVENTS.HOST_CLOSE_QUESTION, async ({ roomCode }: { roomCode: string }) => {
-      if (!gm.closeQuestion(roomCode)) return;
+    onHost(socket, SOCKET_EVENTS.HOST_CLOSE_QUESTION, async ({ roomCode }: { roomCode: string }, ack) => {
+      if (!gm.closeQuestion(roomCode)) return ack?.(hostActionUnavailable);
       buzzOpenedAt.delete(roomCode);
       const session = gm.getSession(roomCode);
       if (session && session.phase !== 'finished') {
@@ -435,26 +448,29 @@ export function registerSocketHandlers(io: Server) {
         if (board) {
           const isLastRound = session.currentRoundIndex >= board.rounds.length - 1;
           const roundComplete = boardStorage.isRoundComplete(board, session.answeredQuestions, session.currentRoundIndex);
-          if (isLastRound && roundComplete && !board.finalJeopardy) {
+          if (!session.activeQuestionId && isLastRound && roundComplete && !board.finalJeopardy) {
             gm.endGame(roomCode);
           }
         }
       }
       io.to(roomCode).emit(SOCKET_EVENTS.GAME_STATE, gm.getSession(roomCode));
+      ack?.({ ok: true });
     });
 
     // ── HOST: end the game (shows the leaderboard) ────────────────────────
-    onHost(socket, SOCKET_EVENTS.HOST_END_GAME, ({ roomCode }: { roomCode: string }) => {
+    onHost(socket, SOCKET_EVENTS.HOST_END_GAME, ({ roomCode }: { roomCode: string }, ack) => {
+      if (!gm.endGame(roomCode)) return ack?.(hostActionUnavailable);
       cleanupFinal(roomCode);
       gm.setFinalState(roomCode, null);
-      gm.endGame(roomCode);
       io.to(roomCode).emit(SOCKET_EVENTS.GAME_STATE, gm.getSession(roomCode));
+      ack?.({ ok: true });
     });
 
     // ── HOST: resume a game that was ended by mistake ──────────────────────
-    onHost(socket, SOCKET_EVENTS.HOST_RESUME_GAME, ({ roomCode }: { roomCode: string }) => {
-      gm.resumeGame(roomCode);
+    onHost(socket, SOCKET_EVENTS.HOST_RESUME_GAME, ({ roomCode }: { roomCode: string }, ack) => {
+      if (!gm.resumeGame(roomCode)) return ack?.(hostActionUnavailable);
       io.to(roomCode).emit(SOCKET_EVENTS.GAME_STATE, gm.getSession(roomCode));
+      ack?.({ ok: true });
     });
 
     // ── HOST: award / deduct points ──────────────────────────────────────
@@ -462,15 +478,15 @@ export function registerSocketHandlers(io: Server) {
       // Only judged Correct/Wrong clicks (outcome present) are checked against
       // who's actually eligible right now; manual score adjustments (no
       // outcome) are a free-form host override and must not be blocked here.
-      if (outcome && !gm.validateScoreEligibility(roomCode, playerId, !!isDailyDouble)) return;
+      if (outcome && !gm.validateScoreEligibility(roomCode, playerId, !!isDailyDouble)) return ack?.(hostActionUnavailable);
       if (!gm.updateScore(roomCode, playerId, delta)) return ack?.({ ok: false, error: 'Invalid score or competitor' });
-      ack?.({ ok: true });
       if (outcome) {
         gm.recordOutcome(roomCode, playerId, outcome);
         if (outcome === 'correct' && !isDailyDouble) gm.setLastCorrectPlayer(roomCode, playerId);
         io.to(roomCode).emit(SOCKET_EVENTS.SCORE_RESULT, { playerId, correct: outcome === 'correct' });
       }
       io.to(roomCode).emit(SOCKET_EVENTS.GAME_STATE, gm.getSession(roomCode));
+      ack?.({ ok: true });
     });
 
     onHost(socket, SOCKET_EVENTS.HOST_SET_SCORE, ({ roomCode, playerId, score }: { roomCode: string; playerId: string; score: number }) => {
@@ -528,35 +544,39 @@ export function registerSocketHandlers(io: Server) {
     });
 
     // ── HOST: advance to the next round ────────────────────────────────────
-    onHost(socket, SOCKET_EVENTS.HOST_NEXT_ROUND, async ({ roomCode }: { roomCode: string }, ack?: (res: { ok: boolean; error?: string }) => void) => {
+    onHost(socket, SOCKET_EVENTS.HOST_NEXT_ROUND, async ({ roomCode }: { roomCode: string }, ack, isCurrent) => {
       const session = gm.getSession(roomCode);
       if (!session) return ack?.({ ok: false, error: 'Room not found' });
       const board = await boardStorage.getBoard(session.boardId);
       if (!board) return ack?.({ ok: false, error: 'Board not found' });
+      if (!isCurrent()) return ack?.(hostStageChanged);
       const res = gm.advanceRound(roomCode, board.rounds.length);
-      ack?.(res);
       if (res.ok) {
         const updated = gm.getSession(roomCode);
         const round = board.rounds[updated!.currentRoundIndex];
         io.to(roomCode).emit(SOCKET_EVENTS.ROUND_CHANGED, { index: updated!.currentRoundIndex, name: round?.name ?? null });
         io.to(roomCode).emit(SOCKET_EVENTS.GAME_STATE, updated);
       }
+      ack?.(res);
     });
 
     // ── HOST: end / delete session ───────────────────────────────────────
-    onHost(socket, SOCKET_EVENTS.HOST_END, ({ roomCode }: { roomCode: string }) => {
+    onHost(socket, SOCKET_EVENTS.HOST_END, ({ roomCode }: { roomCode: string }, ack) => {
+      if (!gm.getSession(roomCode)) return ack?.(hostActionUnavailable);
       endRoom(io, roomCode);
+      ack?.({ ok: true });
     });
 
     // ── HOST: wrong answer — reopen for a fresh buzz ──────────
-    onHost(socket, SOCKET_EVENTS.HOST_WRONG_REOPEN, ({ roomCode, playerId, delta }: { roomCode: string; playerId: string; delta: number }) => {
+    onHost(socket, SOCKET_EVENTS.HOST_WRONG_REOPEN, ({ roomCode, playerId, delta }: { roomCode: string; playerId: string; delta: number }, ack) => {
       const ok = gm.markWrongAndReopen(roomCode, playerId, delta);
-      if (!ok) return;
+      if (!ok) return ack?.(hostActionUnavailable);
       io.to(roomCode).emit(SOCKET_EVENTS.SCORE_RESULT, { playerId, correct: false });
 
       buzzOpenedAt.set(roomCode, Date.now());
       io.to(roomCode).emit(SOCKET_EVENTS.BUZZER_OPEN);
       io.to(roomCode).emit(SOCKET_EVENTS.GAME_STATE, gm.getSession(roomCode));
+      ack?.({ ok: true });
     });
 
     // ── REQUEST state (any client) ───────────────────────────────────────

@@ -1,6 +1,13 @@
 import { hasPendingAnswer } from '@shared/questionFlow';
 import type { GameState } from '@shared/types';
 
+export function ignoresHostShortcut(target: EventTarget | null): boolean {
+  if (!target || !('closest' in target)) return false;
+  const element = target as Element;
+  return !!element.closest('input, textarea, select, [contenteditable="true"], summary, a')
+    || (!!element.closest('button') && !element.closest('.host-clue-dock'));
+}
+
 // Called only for an active regular question, after excluding typing and repeats.
 export function getQuestionShortcut(
   event: Pick<KeyboardEvent, 'code' | 'key'>,

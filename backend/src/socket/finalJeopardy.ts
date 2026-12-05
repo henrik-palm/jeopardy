@@ -4,7 +4,7 @@ import type { Server, Socket } from 'socket.io';
 import * as gm from './gameManager.js';
 import * as boardStorage from '../storage/boardStorage.js';
 import type { FinalPublicState, FinalJeopardyBoard, FinalContestant } from '../types.js';
-import { onHost } from './hostAuth.js';
+import { hostActionUnavailable, hostStageChanged, onHost } from './hostAuth.js';
 import { SOCKET_EVENTS } from '../shared/socketEvents.js';
 import { LIMITS } from '../shared/limits.js';
 
@@ -56,11 +56,12 @@ function setFj(roomCode: string, fj: FinalPublicState | null) {
 
 // ── Lifecycle ───────────────────────────────────────────────────────────────
 
-export async function startFinal(io: Server, roomCode: string): Promise<{ ok: boolean; error?: string }> {
+export async function startFinal(io: Server, roomCode: string, isCurrent = () => true): Promise<{ ok: boolean; error?: string }> {
   const session = gm.getSession(roomCode);
   if (!session) return { ok: false, error: 'Room not found' };
   if (session.phase !== 'playing') return { ok: false, error: 'Start the game before starting Final Jeopardy' };
   const board = await boardStorage.getBoard(session.boardId);
+  if (!isCurrent() || gm.getSession(roomCode) !== session || session.phase !== 'playing') return hostStageChanged;
   const fjBoard = board?.finalJeopardy;
   if (!fjBoard || !fjBoard.category.trim() || !fjBoard.clue.trim()) {
     return { ok: false, error: 'This board has no Final Jeopardy clue configured' };
@@ -125,13 +126,14 @@ export async function startFinal(io: Server, roomCode: string): Promise<{ ok: bo
 export function revealCategory(io: Server, roomCode: string) {
   const fj = getFj(roomCode);
   const secret = secrets.get(roomCode);
-  if (!fj || !secret || fj.stage !== 'intro') return;
+  if (!fj || !secret || fj.stage !== 'intro') return false;
   fj.stage = 'wagering';
   fj.category = secret.board.category;
   fj.serverNow = Date.now();
   setFj(roomCode, fj);
   broadcastState(io, roomCode);
   hostLog(io, roomCode, `Category revealed: ${secret.board.category}`);
+  return true;
 }
 
 function submissionId(roomCode: string, playerId: string): string | null {
@@ -169,10 +171,12 @@ export function submitWager(io: Server, roomCode: string, playerId: string, amou
 export function setForPlayer(io: Server, roomCode: string, playerId: string, wager?: number, answer?: string) {
   const fj = getFj(roomCode);
   const secret = secrets.get(roomCode);
-  if (!fj || !secret) return;
+  if (!fj || !secret) return false;
   const contestant = fj.contestants.find(c => c.playerId === playerId);
-  if (!contestant) return;
-  if (wager !== undefined && Number.isFinite(wager) && Number.isInteger(wager) && wager >= 0 && wager <= contestant.maxWager) {
+  if (!contestant) return false;
+  if (wager === undefined && answer === undefined) return false;
+  if (wager !== undefined) {
+    if (!Number.isInteger(wager) || wager < 0 || wager > contestant.maxWager) return false;
     secret.wagers.set(playerId, wager);
     contestant.hasWagered = true;
     hostLog(io, roomCode, `Host set ${contestant.playerName}'s wager to ${wager}`);
@@ -186,6 +190,7 @@ export function setForPlayer(io: Server, roomCode: string, playerId: string, wag
   setFj(roomCode, fj);
   broadcastState(io, roomCode);
   broadcastHostState(io, roomCode);
+  return true;
 }
 
 export function revealClue(io: Server, roomCode: string, force: boolean): { ok: boolean; error?: string } {
@@ -225,8 +230,8 @@ export function finishRecording(io: Server, roomCode: string, recordingId: strin
 export function startTimer(io: Server, roomCode: string) {
   const fj = getFj(roomCode);
   const secret = secrets.get(roomCode);
-  if (!fj || !secret) return;
-  if (fj.stage !== 'clue') return;
+  if (!fj || !secret) return false;
+  if (fj.stage !== 'clue') return false;
   const seconds = secret.board.timerSeconds ?? 30;
   const deadline = Date.now() + seconds * 1000;
   fj.clueRecordingId = null;
@@ -239,6 +244,7 @@ export function startTimer(io: Server, roomCode: string) {
 
   if (secret.timer) clearTimeout(secret.timer);
   secret.timer = setTimeout(() => lockAnswers(io, roomCode), seconds * 1000 + 750);
+  return true;
 }
 
 export function saveDraft(io: Server, roomCode: string, playerId: string, text: string): { ok: boolean; error?: string } {
@@ -306,8 +312,8 @@ export function lockAnswers(io: Server, roomCode: string) {
 
 export function beginReveal(io: Server, roomCode: string) {
   const fj = getFj(roomCode);
-  if (!fj) return;
-  if (fj.stage !== 'locked') return;
+  if (!fj) return false;
+  if (fj.stage !== 'locked') return false;
   fj.stage = 'reveal';
   fj.revealIndex = 0;
   fj.revealStep = 'name';
@@ -316,6 +322,7 @@ export function beginReveal(io: Server, roomCode: string) {
   setFj(roomCode, fj);
   broadcastState(io, roomCode);
   hostLog(io, roomCode, 'Beginning reveal');
+  return true;
 }
 
 function currentRevealFor(roomCode: string, playerId: string): { wager: number; answer: string } {
@@ -329,11 +336,11 @@ function currentRevealFor(roomCode: string, playerId: string): { wager: number; 
 export function revealStep(io: Server, roomCode: string) {
   const fj = getFj(roomCode);
   const secret = secrets.get(roomCode);
-  if (!fj || !secret) return;
-  if (fj.stage !== 'reveal') return;
+  if (!fj || !secret) return false;
+  if (fj.stage !== 'reveal') return false;
   const steps: Array<'name' | 'wager' | 'answer'> = ['name', 'wager', 'answer'];
   const i = steps.indexOf(fj.revealStep as any);
-  if (i === -1 || i >= steps.length - 1) return; // 'answer' -> judge() moves to 'judged'
+  if (i === -1 || i >= steps.length - 1) return false; // 'answer' -> judge() moves to 'judged'
   fj.revealStep = steps[i + 1];
   if (fj.revealStep === 'wager') {
     const playerId = secret.order[fj.revealIndex];
@@ -341,17 +348,18 @@ export function revealStep(io: Server, roomCode: string) {
   }
   setFj(roomCode, fj);
   broadcastState(io, roomCode);
+  return true;
 }
 
 export function judge(io: Server, roomCode: string, playerId: string, correct: boolean) {
   const fj = getFj(roomCode);
   const secret = secrets.get(roomCode);
-  if (!fj || !secret) return;
-  if (fj.stage !== 'reveal') return;
+  if (!fj || !secret) return false;
+  if (fj.stage !== 'reveal') return false;
   const current = secret.order[fj.revealIndex];
-  if (current !== playerId) return; // only judge the currently-revealed contestant
+  if (current !== playerId) return false; // only judge the currently-revealed contestant
   const contestant = fj.contestants.find(c => c.playerId === playerId);
-  if (!contestant) return;
+  if (!contestant) return false;
 
   // Idempotent: revert any previously-applied delta first.
   const prevDelta = secret.appliedDelta.get(playerId) ?? 0;
@@ -376,13 +384,14 @@ export function judge(io: Server, roomCode: string, playerId: string, correct: b
   setFj(roomCode, fj);
   broadcastState(io, roomCode);
   hostLog(io, roomCode, `${contestant.playerName} was judged ${correct ? 'correct' : 'wrong'} (${correct ? '+' : '-'}${wager})`);
+  return true;
 }
 
 export function undo(io: Server, roomCode: string) {
   const fj = getFj(roomCode);
   const secret = secrets.get(roomCode);
-  if (!fj || !secret) return;
-  if (fj.stage !== 'reveal' || fj.revealStep !== 'judged') return;
+  if (!fj || !secret) return false;
+  if (fj.stage !== 'reveal' || fj.revealStep !== 'judged') return false;
   const playerId = secret.order[fj.revealIndex];
   const prevDelta = secret.appliedDelta.get(playerId) ?? 0;
   if (prevDelta !== 0) {
@@ -405,26 +414,28 @@ export function undo(io: Server, roomCode: string) {
   setFj(roomCode, fj);
   broadcastState(io, roomCode);
   hostLog(io, roomCode, 'Undid last judgment');
+  return true;
 }
 
 export function next(io: Server, roomCode: string) {
   const fj = getFj(roomCode);
   const secret = secrets.get(roomCode);
-  if (!fj || !secret) return;
-  if (fj.stage !== 'reveal' || fj.revealStep !== 'judged') return;
+  if (!fj || !secret) return false;
+  if (fj.stage !== 'reveal' || fj.revealStep !== 'judged') return false;
   const order = secret.order;
-  if (fj.revealIndex >= order.length - 1) return; // last contestant — host proceeds via show-response
+  if (fj.revealIndex >= order.length - 1) return false; // last contestant — host proceeds via show-response
   fj.revealIndex += 1;
   fj.revealStep = 'name';
   fj.currentReveal = null;
   setFj(roomCode, fj);
   broadcastState(io, roomCode);
+  return true;
 }
 
 export function showResponse(io: Server, roomCode: string) {
   const fj = getFj(roomCode);
   const secret = secrets.get(roomCode);
-  if (!fj || !secret) return;
+  if (!fj || !secret) return false;
   fj.stage = 'response';
   fj.response = secret.board.response;
   fj.responseMediaType = secret.board.responseMediaType;
@@ -432,21 +443,24 @@ export function showResponse(io: Server, roomCode: string) {
   setFj(roomCode, fj);
   broadcastState(io, roomCode);
   hostLog(io, roomCode, 'Correct response revealed');
+  return true;
 }
 
 export function showScoreboard(io: Server, roomCode: string) {
   const fj = getFj(roomCode);
-  if (!fj) return;
+  if (!fj) return false;
   fj.stage = 'final';
   setFj(roomCode, fj);
   broadcastState(io, roomCode);
   hostLog(io, roomCode, 'Final scoreboard shown');
+  return true;
 }
 
 export function exitFinal(io: Server, roomCode: string) {
   cleanup(roomCode);
   setFj(roomCode, null);
   broadcastState(io, roomCode);
+  return true;
 }
 
 export function cleanup(roomCode: string) {
@@ -473,62 +487,75 @@ export function registerFinalHandlers(
     });
   });
 
-  onHost(socket, SOCKET_EVENTS.HOST_FJ_START, async ({ roomCode }: { roomCode: string }) => {
-    const res = await startFinal(io, roomCode);
-    if (!res.ok) socket.emit('error', { message: res.error });
+  onHost(socket, SOCKET_EVENTS.HOST_FJ_START, async ({ roomCode }: { roomCode: string }, ack, isCurrent) => {
+    const res = await startFinal(io, roomCode, isCurrent);
+    if (ack) ack(res);
+    else if (!res.ok) socket.emit('error', { message: res.error });
   });
 
-  onHost(socket, SOCKET_EVENTS.HOST_FJ_REVEAL_CATEGORY, ({ roomCode }: { roomCode: string }) => {
-    revealCategory(io, roomCode);
+  onHost(socket, SOCKET_EVENTS.HOST_FJ_REVEAL_CATEGORY, ({ roomCode }: { roomCode: string }, ack) => {
+    const applied = revealCategory(io, roomCode);
+    ack?.(applied ? { ok: true } : hostActionUnavailable);
   });
 
-  onHost(socket, SOCKET_EVENTS.HOST_FJ_REVEAL_CLUE, ({ roomCode, force }: { roomCode: string; force?: boolean }) => {
+  onHost(socket, SOCKET_EVENTS.HOST_FJ_REVEAL_CLUE, ({ roomCode, force }: { roomCode: string; force?: boolean }, ack) => {
     const res = revealClue(io, roomCode, !!force);
-    if (!res.ok) socket.emit('error', { message: res.error });
+    if (ack) ack(res);
+    else if (!res.ok) socket.emit('error', { message: res.error });
   });
 
   onHost(socket, SOCKET_EVENTS.HOST_FJ_RECORDING_ENDED, ({ roomCode, recordingId }: { roomCode: string; recordingId: string }) => {
     if (typeof recordingId === 'string') finishRecording(io, roomCode, recordingId);
   });
 
-  onHost(socket, SOCKET_EVENTS.HOST_FJ_START_TIMER, ({ roomCode }: { roomCode: string }) => {
-    startTimer(io, roomCode);
+  onHost(socket, SOCKET_EVENTS.HOST_FJ_START_TIMER, ({ roomCode }: { roomCode: string }, ack) => {
+    const applied = startTimer(io, roomCode);
+    ack?.(applied ? { ok: true } : hostActionUnavailable);
   });
 
-  onHost(socket, SOCKET_EVENTS.HOST_FJ_BEGIN_REVEAL, ({ roomCode }: { roomCode: string }) => {
-    beginReveal(io, roomCode);
+  onHost(socket, SOCKET_EVENTS.HOST_FJ_BEGIN_REVEAL, ({ roomCode }: { roomCode: string }, ack) => {
+    const applied = beginReveal(io, roomCode);
+    ack?.(applied ? { ok: true } : hostActionUnavailable);
   });
 
-  onHost(socket, SOCKET_EVENTS.HOST_FJ_REVEAL_STEP, ({ roomCode }: { roomCode: string }) => {
-    revealStep(io, roomCode);
+  onHost(socket, SOCKET_EVENTS.HOST_FJ_REVEAL_STEP, ({ roomCode }: { roomCode: string }, ack) => {
+    const applied = revealStep(io, roomCode);
+    ack?.(applied ? { ok: true } : hostActionUnavailable);
   });
 
-  onHost(socket, SOCKET_EVENTS.HOST_FJ_JUDGE, ({ roomCode, playerId, correct }: { roomCode: string; playerId: string; correct: boolean }) => {
-    judge(io, roomCode, playerId, correct);
+  onHost(socket, SOCKET_EVENTS.HOST_FJ_JUDGE, ({ roomCode, playerId, correct }: { roomCode: string; playerId: string; correct: boolean }, ack) => {
+    const applied = judge(io, roomCode, playerId, correct);
+    ack?.(applied ? { ok: true } : hostActionUnavailable);
   });
 
-  onHost(socket, SOCKET_EVENTS.HOST_FJ_UNDO, ({ roomCode }: { roomCode: string }) => {
-    undo(io, roomCode);
+  onHost(socket, SOCKET_EVENTS.HOST_FJ_UNDO, ({ roomCode }: { roomCode: string }, ack) => {
+    const applied = undo(io, roomCode);
+    ack?.(applied ? { ok: true } : hostActionUnavailable);
   });
 
-  onHost(socket, SOCKET_EVENTS.HOST_FJ_NEXT, ({ roomCode }: { roomCode: string }) => {
-    next(io, roomCode);
+  onHost(socket, SOCKET_EVENTS.HOST_FJ_NEXT, ({ roomCode }: { roomCode: string }, ack) => {
+    const applied = next(io, roomCode);
+    ack?.(applied ? { ok: true } : hostActionUnavailable);
   });
 
-  onHost(socket, SOCKET_EVENTS.HOST_FJ_SHOW_RESPONSE, ({ roomCode }: { roomCode: string }) => {
-    showResponse(io, roomCode);
+  onHost(socket, SOCKET_EVENTS.HOST_FJ_SHOW_RESPONSE, ({ roomCode }: { roomCode: string }, ack) => {
+    const applied = showResponse(io, roomCode);
+    ack?.(applied ? { ok: true } : hostActionUnavailable);
   });
 
-  onHost(socket, SOCKET_EVENTS.HOST_FJ_SCOREBOARD, ({ roomCode }: { roomCode: string }) => {
-    showScoreboard(io, roomCode);
+  onHost(socket, SOCKET_EVENTS.HOST_FJ_SCOREBOARD, ({ roomCode }: { roomCode: string }, ack) => {
+    const applied = showScoreboard(io, roomCode);
+    ack?.(applied ? { ok: true } : hostActionUnavailable);
   });
 
-  onHost(socket, SOCKET_EVENTS.HOST_FJ_EXIT, ({ roomCode }: { roomCode: string }) => {
-    exitFinal(io, roomCode);
+  onHost(socket, SOCKET_EVENTS.HOST_FJ_EXIT, ({ roomCode }: { roomCode: string }, ack) => {
+    const applied = exitFinal(io, roomCode);
+    ack?.(applied ? { ok: true } : hostActionUnavailable);
   });
 
-  onHost(socket, SOCKET_EVENTS.HOST_FJ_SET_FOR_PLAYER, ({ roomCode, playerId, wager, answer }: { roomCode: string; playerId: string; wager?: number; answer?: string }) => {
-    setForPlayer(io, roomCode, playerId, wager, answer);
+  onHost(socket, SOCKET_EVENTS.HOST_FJ_SET_FOR_PLAYER, ({ roomCode, playerId, wager, answer }: { roomCode: string; playerId: string; wager?: number; answer?: string }, ack) => {
+    const applied = setForPlayer(io, roomCode, playerId, wager, answer);
+    ack?.(applied ? { ok: true } : hostActionUnavailable);
   });
 
   // ── Player events ──────────────────────────────────────────────────────

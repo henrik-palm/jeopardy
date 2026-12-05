@@ -121,6 +121,7 @@ test('board lobby, host readiness and phones follow the explicit start transitio
     // A reconnect gets the same lobby and roster.
     await act(async () => handlers.get('connect')!());
     assert.equal(emitted.at(-1), E.HOST_JOIN);
+    socket.connected = true;
     await mount('/host/board', '/host/:boardId', <Host />);
     await act(async () => handlers.get(E.HOST_CREATED)!({ roomCode: room, state: structuredClone(state) }));
     const control = (text: string) => [...document.querySelectorAll('button')].find(button => button.textContent === text)!;
