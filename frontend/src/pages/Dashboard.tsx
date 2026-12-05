@@ -7,12 +7,6 @@ const API = '/api';
 
 type OwnedGame = { roomCode: string; boardId: string; phase: string };
 
-async function checkBackupResponse(response: Response, fallback: string) {
-  if (response.ok) return;
-  const data = await response.json().catch(() => null);
-  throw new Error(typeof data?.error === 'string' ? data.error : fallback);
-}
-
 export default function Dashboard() {
   const [user, setUser] = useState<{ name: string } | null>(null);
   const [games, setGames] = useState<OwnedGame[]>([]);
@@ -21,8 +15,8 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState('');
-  const [backupStatus, setBackupStatus] = useState<{ type: 'import' } | { type: 'export'; id: string } | null>(null);
-  const [backupError, setBackupError] = useState('');
+  const [importing, setImporting] = useState(false);
+  const [importError, setImportError] = useState('');
   const importRef = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
 
@@ -61,8 +55,8 @@ export default function Dashboard() {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    setBackupError('');
-    setBackupStatus({ type: 'import' });
+    setImportError('');
+    setImporting(true);
     try {
       let res: Response;
       if (file.name.toLowerCase().endsWith('.zip')) {
@@ -77,35 +71,18 @@ export default function Dashboard() {
           body: JSON.stringify({ ...data, id: undefined, createdAt: undefined, updatedAt: undefined }),
         });
       }
-      await checkBackupResponse(res, 'Could not import the board.');
+      if (!res.ok) {
+        const data = await res.json().catch(() => null);
+        throw new Error(typeof data?.error === 'string' ? data.error : 'Could not import the board.');
+      }
       const board = await res.json();
       navigate(`/editor/${board.id}`);
     } catch (error) {
-      setBackupError(error instanceof SyntaxError ? 'Choose a valid board JSON file or a backup ZIP.'
+      setImportError(error instanceof SyntaxError ? 'Choose a valid board JSON file or a backup ZIP.'
         : error instanceof Error ? error.message : 'Could not import the board.');
     } finally {
-      setBackupStatus(null);
+      setImporting(false);
     }
-  }
-
-  async function handleExport(id: string, name: string) {
-    setBackupError('');
-    setBackupStatus({ type: 'export', id });
-    try {
-      const res = await hostFetch(`${API}/boards/${id}/backup`);
-      await checkBackupResponse(res, 'Could not export the board.');
-      const url = URL.createObjectURL(await res.blob());
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${name.trim() || 'Board'}.zip`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch (error) {
-      setBackupError(error instanceof Error ? error.message : 'Could not export the board.');
-    } finally {
-      setBackupStatus(null);
-    }
-
   }
 
   return (
@@ -129,12 +106,12 @@ export default function Dashboard() {
           <button className="btn-primary text-lg px-6 py-3" onClick={() => setCreating(true)}>
             + New Board
           </button>
-          <button className="btn-ghost text-lg px-6 py-3" disabled={backupStatus !== null} onClick={() => importRef.current?.click()}>
-            {backupStatus?.type === 'import' ? 'Importing…' : 'Import'}
+          <button className="btn-ghost text-lg px-6 py-3" disabled={importing} onClick={() => importRef.current?.click()}>
+            {importing ? 'Importing…' : 'Import'}
           </button>
           <input ref={importRef} type="file" accept=".zip,.json" className="hidden" onChange={handleImport} />
         </div>
-        {backupError && <p role="alert" className="text-center text-red-300 mb-6">{backupError}</p>}
+        {importError && <p role="alert" className="text-center text-red-300 mb-6">{importError}</p>}
 
         {/* Create modal */}
         {creating && (
@@ -180,15 +157,11 @@ export default function Dashboard() {
                     savedRoom={games.find(game => game.boardId === board.id)?.roomCode ?? null}
                     onEdit={() => navigate(`/editor/${board.id}`)}
                     onHost={() => navigate(`/host/${board.id}`)}
-                    onExport={() => handleExport(board.id, board.name)}
-                    exportDisabled={backupStatus !== null}
-                    exporting={backupStatus?.type === 'export' && backupStatus.id === board.id}
                   />
                 ))}
               </div>
             </section>
           ))
-
         )}
       </div>
     </div>
@@ -196,15 +169,12 @@ export default function Dashboard() {
 }
 
 function BoardCard({
-  board, savedRoom, onEdit, onHost, onExport, exportDisabled, exporting
+  board, savedRoom, onEdit, onHost
 }: {
   board: BoardSummary;
   savedRoom: string | null;
   onEdit: () => void;
   onHost: () => void;
-  onExport: () => void;
-  exportDisabled: boolean;
-  exporting: boolean;
 }) {
   const updated = new Date(board.updatedAt).toLocaleDateString();
   return (
@@ -218,9 +188,6 @@ function BoardCard({
       <div className="flex gap-2 flex-wrap">
         <button className="btn-primary text-sm py-1 px-3" onClick={onHost}>{savedRoom ? '▶ Resume game' : '▶ Host'}</button>
         <button className="btn-ghost text-sm py-1 px-3" onClick={onEdit}>✏ Edit</button>
-        <button className="btn-ghost text-sm py-1 px-3" disabled={exportDisabled} onClick={onExport}>
-          {exporting ? 'Exporting…' : '↓ Export'}
-        </button>
       </div>
     </div>
   );

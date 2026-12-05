@@ -17,7 +17,7 @@ A self-hosted, fully customizable Jeopardy game platform. Build your own boards,
 - **Host Control Panel** — Score tracking, manual score adjustments, game history log, per-player stats (including early buzzes), and roll-back support.
 - **Sound Effects** — Synthesized audio cues for buzz-ins, Daily Doubles, Final Jeopardy, and more, played on the board/TV so the room hears them. No audio files needed.
 - **Persistent Storage** — Boards are saved as JSON files on disk. No database required. Older single-round board files are migrated automatically.
-- **Portable Board Backups** — Use **Export** on the dashboard to download a ZIP containing the board and its uploaded clue, answer, and Final Jeopardy media. **Import** opens a new copy from a ZIP or an older board JSON file. YouTube links still play from YouTube. A backup can contain up to 2 GiB of board data and media.
+- **Portable Board Backups** — Use **Export** in the board editor to download a ZIP containing the last saved board and its uploaded clue, answer, and Final Jeopardy media. **Import** on the dashboard opens a new copy from a ZIP or an older board JSON file. YouTube links still play from YouTube. A backup can contain up to 2 GiB of board data and media.
 - **Works Everywhere** — Run it on your laptop for an in-person game night, or deploy it to the cloud for a remote game night. Players connect from anywhere with a link.
 
 ---
