@@ -11,6 +11,7 @@ import { openPromise, type Entry, type ZipFile } from 'yauzl';
 import yazl from 'yazl';
 import { CONTENT_TYPE_BY_EXT, MAX_MEDIA_BYTES } from '../mediaTypes.js';
 import type { Board } from '../types.js';
+import { LOCAL_OWNER } from '../middleware/adminAuth.js';
 import { createBoard } from './boardStorage.js';
 
 const DATA_DIR = process.env.DATA_DIR ?? './data';
@@ -51,7 +52,8 @@ function checkSize(entries: number, bytes: number) {
 
 export async function exportBoardBackup(board: Board) {
   validateBoard(board);
-  const manifest = Buffer.from(JSON.stringify({ version: VERSION, board }, null, 2));
+  const { ownerId: _ownerId, shared: _shared, ...portableBoard } = board;
+  const manifest = Buffer.from(JSON.stringify({ version: VERSION, board: portableBoard }, null, 2));
   if (manifest.length > MAX_MANIFEST_BYTES) throw new BoardBackupError('The board JSON exceeds 10 MiB.');
 
   const filenames = new Set(mediaReferences(board).map(reference => reference.filename));
@@ -149,7 +151,7 @@ async function readArchive(zip: ZipFile) {
   return { board: data.board, files };
 }
 
-export async function importBoardBackup(zipPath: string): Promise<Board> {
+export async function importBoardBackup(zipPath: string, ownerId = LOCAL_OWNER): Promise<Board> {
   await fs.mkdir(DATA_DIR, { recursive: true });
   const staging = await fs.mkdtemp(path.join(DATA_DIR, '.board-import-'));
   const published: string[] = [];
@@ -181,12 +183,17 @@ export async function importBoardBackup(zipPath: string): Promise<Board> {
     }
 
     await fs.mkdir(MEDIA_DIR, { recursive: true });
+    const ownersDir = path.join(DATA_DIR, 'media-owners');
+    await fs.mkdir(ownersDir, { recursive: true });
     for (const filename of filenames.values()) {
       const destination = path.join(MEDIA_DIR, filename);
       await fs.rename(path.join(staging, filename), destination);
       published.push(destination);
+      const ownerFile = path.join(ownersDir, `${filename}.json`);
+      published.push(ownerFile);
+      await fs.writeFile(ownerFile, JSON.stringify({ ownerId }), { flag: 'wx' });
     }
-    return await createBoard(board);
+    return await createBoard(board, ownerId);
   } catch (error) {
     await Promise.all(published.map(filename => fs.rm(filename, { force: true })));
     throw error;

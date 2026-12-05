@@ -13,7 +13,7 @@ test('a board backup can be downloaded from the editor after opening it from the
   Object.assign(globalThis, { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true });
 
   const board = {
-    id: 'board-1', name: 'Spilaften 🎉', roundCount: 1, updatedAt: '2026-01-01',
+    id: 'board-1', name: 'Spilaften 🎉', isOwner: false, shared: true, roundCount: 1, updatedAt: '2026-01-01',
     rounds: [{ id: 'round-1', pointValues: [200], categories: [] }],
   };
   let downloadName: string | undefined;
@@ -22,6 +22,7 @@ test('a board backup can be downloaded from the editor after opening it from the
     downloadName = this.download;
   });
   t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url === '/api/host-auth') return Response.json({ user: { name: 'Host' }, games: [] });
     if (url === '/api/boards') return Response.json([board]);
     if (url === '/api/boards/board-1') return Response.json(board);
     assert.equal(url, '/api/boards/board-1/backup');
@@ -45,6 +46,7 @@ test('a board backup can be downloaded from the editor after opening it from the
     ));
     assert.equal(findButton('↓ Export'), undefined);
     assert.ok(findButton('Import'));
+    assert.equal(document.querySelector('section h2')?.textContent, 'Shared boards');
     await act(async () => findButton('✏ Edit')!.click());
     await act(async () => findButton('↓ Export')!.click());
     assert.equal(downloadName, 'Spilaften 🎉.zip');

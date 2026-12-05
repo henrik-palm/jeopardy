@@ -49,3 +49,16 @@ test('a protected server still prompts and retries with the host passcode', asyn
     Object.assign(globalThis, { fetch: originalFetch, window: originalWindow, localStorage: originalStorage });
   }
 });
+
+test('SSO identity failures do not request the standalone passcode', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalWindow = globalThis.window;
+  const originalStorage = globalThis.localStorage;
+  Object.assign(globalThis, {
+    window: { prompt: () => { throw new Error('SSO must not prompt for a passcode'); } },
+    localStorage: { getItem: () => null },
+    fetch: async () => new Response(JSON.stringify({ authMode: 'sso' }), { status: 401 }),
+  });
+  try { assert.equal((await hostFetch('/api/host-auth')).status, 401); }
+  finally { Object.assign(globalThis, { fetch: originalFetch, window: originalWindow, localStorage: originalStorage }); }
+});

@@ -61,7 +61,24 @@ Public media URLs are accessible without login; do not upload private material.
    hostname in OAuth2 Proxy's redirect/whitelist settings, and ensure its secure
    session cookie is valid on that hostname. With another auth system, remove
    the `jeopardy-oauth` labels and use its login/callback routing instead.
-6. Start the deployment:
+6. Set `SSO_ISSUER` to the exact OIDC issuer URL. Configure the auth service to
+   return `X-Auth-Request-User` containing a stable, unique subject (OIDC `sub`),
+   plus optional `X-Auth-Request-Email` and `X-Auth-Request-Preferred-Username`.
+   For OAuth2 Proxy, enable `--set-xauthrequest=true` and ensure the provider's
+   user field is the stable subject, not an email address or display name.
+   Add this label to your **existing forward-auth middleware** (adjust its name):
+
+   ```yaml
+   traefik.http.middlewares.forward-auth.forwardauth.authResponseHeaders: X-Auth-Request-User,X-Auth-Request-Email,X-Auth-Request-Preferred-Username
+   ```
+
+   The app requires both proxy proof and user identity, including on host socket
+   connections. Missing identity is rejected. The supplied compose file clears
+   client identity headers before SSO and strips them on the public router.
+   Custom SSO providers must map verified identity to the same header names.
+   Keep the issuer and subject mapping stable; changing either creates a new
+   account. The shared `PROXY_AUTH_TOKEN` is not a user ID.
+7. Start the deployment:
 
    ```sh
    docker compose -f docker-compose.traefik.yml config --quiet
@@ -71,8 +88,10 @@ Public media URLs are accessible without login; do not upload private material.
 
 Traefik authenticates every request on the admin hostname, then injects
 `X-Jeopardy-Admin` with the server-side token. The public router always removes
-that header. The backend checks it for writes and for gaining host socket room
-membership. Player sockets remain open, but cannot create games, resume host
+that header. The backend checks it together with the verified user ID for board reads/writes
+and for gaining host socket room membership. Each user sees their own boards and
+any boards that other hosts have shared. A host can resume only their own rooms.
+Player sockets remain open, but cannot create games, resume host
 sessions, or forge host actions. Restrict access to the Docker API and proxy
 network: container labels contain the token. Do not expose the app port directly
 or add another router that injects the token without authentication. Use one
@@ -82,6 +101,49 @@ existing host connections last until disconnected even if the SSO session expire
 The routing uses Traefik's [header middleware](https://doc.traefik.io/traefik/reference/routing-configuration/http/middlewares/headers/)
 and [forward authentication](https://doc.traefik.io/traefik/reference/routing-configuration/http/middlewares/forwardauth/).
 WebSocket upgrades and polling use the same protected or public router.
+
+## Account ownership and legacy boards
+
+The dashboard shows your own boards under **My boards** and boards that others
+have shared under **Shared boards**. Boards start private. In the board editor,
+the owner can enable **Allow all signed-in hosts to find, edit, and host this board**.
+The owner can turn sharing off at any time and is the only person who can delete
+the board. Collaborators can start their own game rooms from the board.
+
+The dashboard also shows **My active games**.
+The room list is fetched from the server, so owners can resume from another
+browser/device. Running games remain in memory and disappear after a restart or
+idle expiration. Anonymous player joining and public media delivery are unchanged.
+Uploads can only be deleted by their owner; media URLs themselves remain public.
+Standalone passcode mode uses one shared local account. It cannot access boards
+already assigned to SSO identities.
+
+**The first authenticated SSO host automatically becomes the owner of all legacy
+boards and uploads.** Sign in with the intended owner account first. Other SSO
+users can access their own boards and boards shared with all hosts. Resources
+already assigned to an SSO identity keep their existing owner.
+
+To upgrade an existing installation:
+
+1. Back up the data volume and upgrade between games; restarting ends live games.
+2. Configure `SSO_ISSUER` and verified identity headers as described above.
+3. Build and deploy the updated app, using the existing data volume:
+
+   ```sh
+   docker compose -f docker-compose.traefik.yml up -d --build app
+   ```
+
+4. Sign in with the intended owner's SSO account and open the dashboard. Existing
+   boards appear under **My boards** automatically. No account-ID lookup,
+   migration command, temporary secret, or second restart is needed.
+
+The first owner and completion state are saved in
+`DATA_DIR/legacy-ownership.json`. Concurrent sign-ins wait for the same claim.
+If migration fails or the server restarts during it, the next authenticated
+request retries for the recorded owner, even if a different person signs in.
+A completed claim does not run again on later sign-ins or restarts. Keep the
+marker with the data volume and include it in backups. Anonymous/player access,
+health checks, and standalone passcode use do not claim legacy resources.
 
 ## Data, upgrades and backup
 
