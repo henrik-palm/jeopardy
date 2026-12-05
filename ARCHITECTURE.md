@@ -371,4 +371,6 @@ Responses containing account/board data use `Cache-Control: no-store`.
 checks room ownership before granting host socket membership. Room ownership is
 kept outside broadcast game state. Rooms remain ephemeral and single-process.
 Uploads record deletion ownership under `DATA_DIR/media-owners`; media delivery
-remains public. See `docs/containers.md` for proxy setup and legacy migration.
+remains public. Board backup exports require board access and omit ownership and
+sharing metadata. Backup imports create a private board and assign both the board
+and its restored uploads to the importing account. See `docs/containers.md` for proxy setup and legacy migration.

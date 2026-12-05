@@ -3,7 +3,7 @@ import multer from 'multer';
 import path from 'path';
 import fs from 'fs/promises';
 import { randomUUID as uuidv4 } from 'crypto';
-import { EXT_BY_MIME } from '../mediaTypes.js';
+import { EXT_BY_MIME, MAX_MEDIA_BYTES } from '../mediaTypes.js';
 import { getHostUser, LOCAL_OWNER } from '../middleware/adminAuth.js';
 import { requireHostPasscode } from '../middleware/requireHostPasscode.js';
 
@@ -30,7 +30,7 @@ const ALLOWED_TYPES = new Set(Object.keys(EXT_BY_MIME));
 
 const upload = multer({
   storage,
-  limits: { fileSize: 200 * 1024 * 1024 }, // 200 MB
+  limits: { fileSize: MAX_MEDIA_BYTES },
   fileFilter: (_req, file, cb) => {
     if (ALLOWED_TYPES.has(file.mimetype)) {
       cb(null, true);

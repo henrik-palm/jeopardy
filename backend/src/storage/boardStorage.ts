@@ -23,8 +23,13 @@ async function mutateBoard<T>(id: string, operation: () => Promise<T>): Promise<
 async function writeBoard(board: Board) {
   const file = path.join(BOARDS_DIR, `${board.id}.json`);
   const tempFile = `${file}.tmp`;
-  await fs.writeFile(tempFile, JSON.stringify(board, null, 2));
-  await fs.rename(tempFile, file);
+  try {
+    await fs.writeFile(tempFile, JSON.stringify(board, null, 2));
+    await fs.rename(tempFile, file);
+  } catch (error) {
+    await fs.rm(tempFile, { force: true });
+    throw error;
+  }
 }
 
 async function ensureDir() {

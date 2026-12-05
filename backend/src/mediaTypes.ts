@@ -1,3 +1,5 @@
+export const MAX_MEDIA_BYTES = 200 * 1024 * 1024;
+
 export const EXT_BY_MIME: Record<string, string> = {
   'image/jpeg': '.jpg',
   'image/png': '.png',

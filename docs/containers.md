@@ -120,8 +120,8 @@ already assigned to SSO identities.
 
 **The first authenticated SSO host automatically becomes the owner of all legacy
 boards and uploads.** Sign in with the intended owner account first. Other SSO
-users see only their own boards; resources already assigned to an SSO identity
-keep their existing owner.
+users can access their own boards and boards shared with all hosts. Resources
+already assigned to an SSO identity keep their existing owner.
 
 To upgrade an existing installation:
 
