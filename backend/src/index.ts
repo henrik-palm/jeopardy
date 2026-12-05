@@ -58,7 +58,8 @@ app.get('/api/health', (_req, res) => {
 });
 
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
-app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+app.use((err: Error, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+  if (res.headersSent || res.destroyed) return next(err);
   res.status(400).json({ error: err.message });
 });
 
