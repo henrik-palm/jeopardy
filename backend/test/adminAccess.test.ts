@@ -1,15 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, writeFile, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import express from 'express';
 import type { Server, Socket } from 'socket.io';
 import { getHostUser, isAdmin, ssoOwnerId } from '../src/middleware/adminAuth.js';
 
-test('SSO identities isolate boards, games and upload deletion; legacy migration is explicit', async () => {
+test('the first SSO host claims legacy resources and identities isolate boards, games and uploads', async () => {
   const previous = { ...process.env };
   const dir = await mkdtemp(path.join(tmpdir(), 'jeopardy-accounts-'));
   Object.assign(process.env, { DATA_DIR: dir, PROXY_AUTH_TOKEN: 'server-secret',
@@ -56,12 +54,18 @@ test('SSO identities isolate boards, games and upload deletion; legacy migration
     const other = await storage.createBoard({ name: 'Bob board' }, bobId);
     const legacy = await storage.createBoard({ name: 'Legacy' });
     await writeFile(path.join(dir, 'boards', `${legacy.id}.json`), JSON.stringify({ ...legacy, ownerId: undefined }));
+    await mkdir(path.join(dir, 'media'), { recursive: true });
+    await writeFile(path.join(dir, 'media', 'initial.mp3'), 'legacy media');
     for (const requestHeaders of [{}, { 'x-auth-request-user': 'alice' }]) {
       assert.equal((await fetch(`${base}/boards`, { headers: requestHeaders })).status, 401);
     }
+    await assert.rejects(readFile(path.join(dir, 'legacy-ownership.json')), { code: 'ENOENT' });
     const listed = await fetch(`${base}/boards`, { headers: headers('alice') }).then(r => r.json());
-    assert.deepEqual(listed.map((b: any) => b.id), [board.id]);
-    for (const id of [other.id, legacy.id]) {
+    assert.deepEqual(new Set(listed.map((b: any) => b.id)), new Set([board.id, legacy.id]));
+    assert.equal((await storage.getBoard(legacy.id))!.ownerId, aliceId);
+    assert.equal(JSON.parse(await readFile(path.join(dir, 'media-owners', 'initial.mp3.json'), 'utf8')).ownerId, aliceId);
+    assert.equal((await fetch(`${base}/boards/${legacy.id}`, { headers: headers('bob') })).status, 404);
+    for (const id of [other.id]) {
       for (const method of ['GET', 'PUT', 'DELETE']) {
         assert.equal((await fetch(`${base}/boards/${id}`, { method, headers: headers('alice') })).status, 404);
       }
@@ -96,14 +100,14 @@ test('SSO identities isolate boards, games and upload deletion; legacy migration
       assert.equal(bob.events.at(-1)?.event, 'error');
       assert.equal(bob.rooms.size, 0);
     }
-    bob.handlers.get('host:join')!({ roomCode: room });
+    await bob.handlers.get('host:join')!({ roomCode: room });
     assert.equal(bob.rooms.size, 0);
     let denial: any;
     bob.handlers.get('host:set-mode')!({ roomCode: room, mode: 'individual' }, (result: any) => { denial = result; });
     assert.equal(denial.ok, false);
     assert.equal(gm.getSession(room)!.mode, 'teams');
     const projection = client(headers('alice'));
-    projection.handlers.get('host:join')!({ roomCode: room });
+    await projection.handlers.get('host:join')!({ roomCode: room });
     assert.ok(projection.rooms.has(`host:${room}`));
     await projection.handlers.get('host:create')!({ boardId: board.id, roomCode: room });
     assert.equal(projection.events.at(-1)!.payload.resumed, true);
@@ -162,12 +166,10 @@ test('SSO identities isolate boards, games and upload deletion; legacy migration
     await writeFile(path.join(dir, 'media', 'legacy.mp3'), 'legacy media');
     assert.equal((await fetch(`${base}/media/legacy.mp3`, { method: 'DELETE', headers: headers('alice') })).status, 404);
 
-    const migrate = () => promisify(execFile)(process.execPath, ['--import', 'tsx', 'src/migrateOwners.ts', process.env.SSO_ISSUER!, 'alice']);
-    await migrate();
-    await migrate();
+    assert.equal((await fetch(`${base}/media/initial.mp3`, { method: 'DELETE', headers: headers('bob') })).status, 404);
+    assert.equal((await fetch(`${base}/media/initial.mp3`, { method: 'DELETE', headers: headers('alice') })).status, 204);
     assert.equal((await storage.getBoard(legacy.id))!.ownerId, aliceId);
     assert.equal((await storage.getBoard(other.id))!.ownerId, bobId);
-    assert.equal(JSON.parse(await readFile(path.join(dir, 'media-owners', 'legacy.mp3.json'), 'utf8')).ownerId, aliceId);
     delete process.env.PROXY_AUTH_TOKEN;
     assert.equal(isAdmin({}, 'standalone-secret'), true);
     assert.equal(isAdmin({}), false);

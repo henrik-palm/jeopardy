@@ -118,24 +118,32 @@ Uploads can only be deleted by their owner; media URLs themselves remain public.
 Standalone passcode mode uses one shared local account. It cannot access boards
 already assigned to SSO identities.
 
-Existing boards are not automatically given to the first person who signs in.
-Back up the data volume, stop the app (this ends active games), and explicitly
-assign all legacy/unowned boards and uploads to a designated account:
+**The first authenticated SSO host automatically becomes the owner of all legacy
+boards and uploads.** Sign in with the intended owner account first. Other SSO
+users see only their own boards; resources already assigned to an SSO identity
+keep their existing owner.
 
-```sh
-docker compose -f docker-compose.traefik.yml stop app
-docker compose -f docker-compose.traefik.yml run --rm --no-deps app node dist/migrateOwners.js 'https://sso.example.com/realms/example' 'stable-user-subject'
-docker compose -f docker-compose.traefik.yml up -d app
-```
+To upgrade an existing installation:
 
-Build the updated image before running the migration. For Node.js deployments,
-run `npm run build --prefix backend`, then from `backend/` run
-`DATA_DIR=/absolute/path/to/data npm run migrate:owners -- 'issuer-url' 'subject'`.
-Use the exact issuer configured in `SSO_ISSUER` and the value your auth proxy
-provides in `X-Auth-Request-User`. The command assigns unowned/local resources
-and preserves resources already owned by an SSO user. Re-running it is safe.
-For separate owners of different legacy boards, migrate a selected copy of the
-legacy data per account rather than assigning the entire volume at once.
+1. Back up the data volume and upgrade between games; restarting ends live games.
+2. Configure `SSO_ISSUER` and verified identity headers as described above.
+3. Build and deploy the updated app, using the existing data volume:
+
+   ```sh
+   docker compose -f docker-compose.traefik.yml up -d --build app
+   ```
+
+4. Sign in with the intended owner's SSO account and open the dashboard. Existing
+   boards appear under **My boards** automatically. No account-ID lookup,
+   migration command, temporary secret, or second restart is needed.
+
+The first owner and completion state are saved in
+`DATA_DIR/legacy-ownership.json`. Concurrent sign-ins wait for the same claim.
+If migration fails or the server restarts during it, the next authenticated
+request retries for the recorded owner, even if a different person signs in.
+A completed claim does not run again on later sign-ins or restarts. Keep the
+marker with the data volume and include it in backups. Anonymous/player access,
+health checks, and standalone passcode use do not claim legacy resources.
 
 ## Data, upgrades and backup
 

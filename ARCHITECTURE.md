@@ -356,8 +356,13 @@ All `/api/boards` operations require host authentication. Boards are private by
 default. An SSO owner can share a board with all signed-in hosts, who can then
 find, read, and edit it. Inaccessible board IDs return 404. Creation sets
 ownership server-side, and only the owner can change sharing or delete the board.
-Legacy boards without `ownerId` belong to the local account until explicitly
-migrated with `migrate:owners`.
+Legacy boards without `ownerId` belong to the local account in standalone mode.
+The first authenticated SSO host automatically claims all legacy/unowned boards
+and uploads before a protected request proceeds. `storage/legacyOwnership.ts`
+reserves the first owner atomically in `DATA_DIR/legacy-ownership.json`, serializes
+concurrent requests, and persists completion. Failed/interrupted claims retry for
+the recorded owner, preserving already-owned SSO resources. Public/player traffic
+never triggers claiming.
 
 `GET /api/host-auth` returns `{ ok, user: { id, name, email?, sso }, games }`,
 where `games` contains only owned `{ roomCode, boardId, phase }` summaries.

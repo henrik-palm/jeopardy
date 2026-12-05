@@ -5,6 +5,7 @@ import * as gm from './gameManager.js';
 import * as boardStorage from '../storage/boardStorage.js';
 import { registerFinalHandlers, cleanup as cleanupFinal } from './finalJeopardy.js';
 import { canAccessBoard, getHostUser } from '../middleware/adminAuth.js';
+import { ensureLegacyOwnership } from '../storage/legacyOwnership.js';
 import { onHost } from './hostAuth.js';
 import { SOCKET_EVENTS } from '../shared/socketEvents.js';
 import { getStartGameError } from '../shared/lobby.js';
@@ -163,6 +164,7 @@ export function registerSocketHandlers(io: Server) {
         return;
       }
       try {
+        if (user.sso) await ensureLegacyOwnership(user);
         const board = await boardStorage.getBoard(boardId);
         if (!board || !canAccessBoard(board, user.id)) {
           socket.emit('error', { message: 'Board not found' });
@@ -185,18 +187,23 @@ export function registerSocketHandlers(io: Server) {
     });
 
     // ── HOST: rejoin an existing session ────────────────────────────────
-    socket.on(SOCKET_EVENTS.HOST_JOIN, ({ roomCode, passcode }: { roomCode: string; passcode?: string }) => {
+    socket.on(SOCKET_EVENTS.HOST_JOIN, async ({ roomCode, passcode }: { roomCode: string; passcode?: string }) => {
       const user = getHostUser(socket.handshake?.headers ?? {}, passcode);
       if (!user) {
         socket.emit('error', { message: 'Host authentication required' });
         return;
       }
-      const session = gm.getSession(roomCode);
-      if (!session || !gm.ownsSession(roomCode, user.id)) return socket.emit('error', { message: 'Room not found' });
-      socket.join(roomCode);
-      socket.join(`host:${roomCode}`);
-      socket.join(`hostpanel:${roomCode}`);
-      socket.emit(SOCKET_EVENTS.GAME_STATE, session);
+      try {
+        if (user.sso) await ensureLegacyOwnership(user);
+        const session = gm.getSession(roomCode);
+        if (!session || !gm.ownsSession(roomCode, user.id)) return socket.emit('error', { message: 'Room not found' });
+        socket.join(roomCode);
+        socket.join(`host:${roomCode}`);
+        socket.join(`hostpanel:${roomCode}`);
+        socket.emit(SOCKET_EVENTS.GAME_STATE, session);
+      } catch {
+        socket.emit('error', { message: 'Could not open game' });
+      }
     });
 
     // ── PLAYER: join a game room ─────────────────────────────────────────

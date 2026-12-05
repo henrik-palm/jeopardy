@@ -120,7 +120,9 @@ npm run dev
 
 Run independently with Docker Compose, or use the optional Traefik configuration
 with SSO accounts, private owned boards, cross-device game recovery, and public player access. See [Container deployment](docs/containers.md)
-for environment setup, routing, persistent storage, and backups.
+for environment setup, routing, persistent storage, and backups. On an existing
+installation, the first authenticated SSO host automatically owns the legacy
+boards and uploads; sign in with the intended owner account first.
 
 ## Deployment (Fly.io — Free Tier)
 

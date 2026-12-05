@@ -1,8 +1,16 @@
 import type { NextFunction, Request, Response } from 'express';
 
-import { isAdmin } from './adminAuth.js';
+import { getHostUser } from './adminAuth.js';
+import { ensureLegacyOwnership } from '../storage/legacyOwnership.js';
 
-export function requireHostPasscode(req: Request, res: Response, next: NextFunction) {
-  if (isAdmin(req.headers, req.header('X-Host-Passcode'))) return next();
-  res.status(401).json({ error: 'Host authentication required', authMode: process.env.PROXY_AUTH_TOKEN ? 'sso' : 'passcode' });
+export async function requireHostPasscode(req: Request, res: Response, next: NextFunction) {
+  const user = getHostUser(req.headers, req.header('X-Host-Passcode'));
+  if (!user) {
+    res.status(401).json({ error: 'Host authentication required', authMode: process.env.PROXY_AUTH_TOKEN ? 'sso' : 'passcode' });
+    return;
+  }
+  try {
+    await ensureLegacyOwnership(user);
+    next();
+  } catch (error) { next(error); }
 }
