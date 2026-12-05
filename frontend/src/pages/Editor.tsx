@@ -43,6 +43,8 @@ export default function Editor() {
   const [roundIdx, setRoundIdx] = useState(0);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState('');
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
   const [editingQuestion, setEditingQuestion] = useState<{ catIdx: number; qIdx: number } | null>(null);
@@ -173,6 +175,35 @@ export default function Editor() {
     save(b);
   }
 
+  async function exportBoard() {
+    if (!board || saving || deleting || exporting) return;
+    setExportError('');
+    setExporting(true);
+    try {
+      const res = await hostFetch(`${API}/boards/${board.id}/backup`);
+      if (!res.ok) {
+        const data = await res.json().catch(() => null);
+        throw new Error(typeof data?.error === 'string' ? data.error : 'Could not export the board.');
+      }
+
+      const disposition = res.headers.get('Content-Disposition') ?? '';
+      const encodedName = /; filename\*=UTF-8''([^;]+)/i.exec(disposition)?.[1];
+      const filename = encodedName
+        ? decodeURIComponent(encodedName)
+        : /; filename="([^"]+)"/i.exec(disposition)?.[1] ?? 'Board.zip';
+      const url = URL.createObjectURL(await res.blob());
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      setExportError(error instanceof Error ? error.message : 'Could not export the board.');
+    } finally {
+      setExporting(false);
+    }
+  }
+
   async function deleteBoard() {
     if (!board || saving || deleting) return;
     if (!window.confirm(`Delete "${board.name}"? This will permanently delete the entire board and cannot be undone.`)) return;
@@ -197,7 +228,7 @@ export default function Editor() {
   return (
     <div className="min-h-screen bg-jeopardy-dark flex flex-col">
       {/* Top bar */}
-      <div className="bg-gray-900 border-b border-gray-700 px-4 py-3 flex items-center gap-4">
+      <div className="bg-gray-900 border-b border-gray-700 px-4 py-3 flex flex-wrap items-center gap-4">
         <button onClick={() => navigate('/')} className="text-gray-400 hover:text-white">← Back</button>
         <input
           className="input-field max-w-sm text-lg font-bold"
@@ -205,7 +236,7 @@ export default function Editor() {
           onChange={e => setBoard({ ...board, name: e.target.value })}
           placeholder="Board name"
         />
-        <div className="ml-auto flex gap-3 items-center">
+        <div className="ml-auto flex flex-wrap gap-3 items-center">
           {saved && <span className="text-green-400 text-sm">✓ Saved</span>}
           <button
             className={`btn-ghost text-sm ${board.finalJeopardy ? 'bg-jeopardy-gold text-jeopardy-dark' : ''}`}
@@ -216,9 +247,18 @@ export default function Editor() {
           <button className="btn-primary" onClick={() => save(board)} disabled={saving || deleting}>
             {saving ? 'Saving...' : 'Save'}
           </button>
+          <button
+            className="btn-ghost"
+            onClick={exportBoard}
+            disabled={saving || deleting || exporting}
+            title="Download the last saved version of this board"
+          >
+            {exporting ? 'Exporting…' : '↓ Export'}
+          </button>
           <button className="btn-ghost" onClick={() => navigate(`/host/${board.id}`)}>▶ Host Game</button>
         </div>
       </div>
+      {exportError && <p role="alert" className="px-4 py-2 text-sm text-red-400">{exportError}</p>}
 
       {/* Round tabs */}
       <div className="px-4 py-2 bg-gray-900 border-b border-gray-800 flex gap-2 items-center flex-wrap">
