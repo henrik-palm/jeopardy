@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdtemp, readdir, rename, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rename, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -16,7 +16,7 @@ test('board backups restore a complete playable copy and reject damaged archives
   process.env.HOST_PASSCODE = passcode;
   delete process.env.PROXY_AUTH_TOKEN;
   t.after(async () => {
-    for (const key of ['DATA_DIR', 'HOST_PASSCODE', 'PROXY_AUTH_TOKEN']) {
+    for (const key of ['DATA_DIR', 'HOST_PASSCODE', 'PROXY_AUTH_TOKEN', 'SSO_ISSUER']) {
       if (previous[key] === undefined) delete process.env[key];
       else process.env[key] = previous[key];
     }
@@ -84,6 +84,7 @@ test('board backups restore a complete playable copy and reject damaged archives
   assert.equal(exported.status, 200);
   assert.match(exported.headers.get('content-disposition') ?? '', /\.zip/);
   const backup = Buffer.from(await exported.arrayBuffer());
+  assert.equal(backup.includes(Buffer.from('"ownerId"')), false, 'portable backups omit the original account');
 
   await rm(path.join(data, image), { force: true });
   const missing = await fetch(backupUrl, { headers });
@@ -107,7 +108,7 @@ test('board backups restore a complete playable copy and reject damaged archives
   assert.equal(imported.status, 201);
   const { id } = await imported.json() as Board;
   assert.notEqual(id, original.id);
-  const copy = await (await fetch(`${base}/boards/${id}`)).json() as Board;
+  const copy = await (await fetch(`${base}/boards/${id}`, { headers })).json() as Board;
   const copiedClue = copy.rounds[0].categories[0].questions[0];
   const copiedFinal = copy.finalJeopardy!;
   assert.deepEqual(copiedClue, { ...question, mediaUrl: copiedClue.mediaUrl, clueAudioUrl: copiedClue.clueAudioUrl });
@@ -134,4 +135,23 @@ test('board backups restore a complete playable copy and reject damaged archives
 
   const legacy = await createBoard({ name: 'Old export', categories: original.rounds[0].categories });
   assert.equal(legacy.rounds[0].categories[0].questions[0].id, question.id);
+
+  // After enabling SSO, backup access and imported media follow account ownership.
+  process.env.PROXY_AUTH_TOKEN = 'proxy-secret';
+  process.env.SSO_ISSUER = 'https://sso.example';
+  const sso = (subject: string) => ({ 'X-Jeopardy-Admin': 'proxy-secret', 'X-Auth-Request-User': subject });
+  const ownedBackupUrl = `${base}/boards/${copy.id}/backup`;
+  assert.equal((await fetch(ownedBackupUrl, { headers: sso('alice') })).status, 200);
+  assert.equal((await fetch(ownedBackupUrl, { headers: sso('bob') })).status, 404);
+  const ssoImport = await importBackup(backup, sso('bob'));
+  assert.equal(ssoImport.status, 201);
+  const bobCopy = await ssoImport.json() as Board;
+  assert.equal(bobCopy.ownerId, JSON.stringify(['https://sso.example', 'bob']));
+  assert.equal(bobCopy.shared, undefined);
+  assert.equal((await fetch(`${base}/boards/${bobCopy.id}`, { headers: sso('alice') })).status, 404);
+  const filename = path.basename(bobCopy.finalJeopardy!.mediaUrl!);
+  const mediaOwner = JSON.parse(await readFile(path.join(data, 'media-owners', `${filename}.json`), 'utf8'));
+  assert.equal(mediaOwner.ownerId, bobCopy.ownerId);
+  assert.equal((await fetch(`${base}/uploads/${filename}`, { method: 'DELETE', headers: sso('alice') })).status, 404);
+  assert.equal((await fetch(`${base}/uploads/${filename}`, { method: 'DELETE', headers: sso('bob') })).status, 204);
 });

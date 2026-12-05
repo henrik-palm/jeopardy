@@ -6,6 +6,8 @@ import path from 'path';
 import { existsSync } from 'fs';
 import { networkInterfaces } from 'os';
 import { fileURLToPath } from 'url';
+import { getHostUser } from './middleware/adminAuth.js';
+import { listOwnedSessions } from './socket/gameManager.js';
 import { requireHostPasscode } from './middleware/requireHostPasscode.js';
 import boardsRouter from './routes/boards.js';
 import mediaRouter from './routes/media.js';
@@ -47,10 +49,14 @@ app.use('/media', express.static(mediaPath, {
   },
 }));
 
-app.get('/api/host-auth', requireHostPasscode, (_req, res) => res.json({ ok: true }));
+app.get('/api/host-auth', requireHostPasscode, (req, res) => {
+  const user = getHostUser(req.headers, req.header('X-Host-Passcode'))!;
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ ok: true, user, games: listOwnedSessions(user.id) });
+});
 
 // API routes
-app.use('/api/boards', boardsRouter);
+app.use('/api/boards', (_req, res, next) => { res.setHeader('Cache-Control', 'no-store'); next(); }, boardsRouter);
 app.use('/api/media', mediaRouter);
 
 app.get('/api/health', (_req, res) => {

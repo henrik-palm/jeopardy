@@ -18,7 +18,7 @@ function promptForPasscode(): string | null {
   return value;
 }
 
-// Wraps fetch for mutating host requests (board/media writes): attaches the
+// Wraps protected host requests (board reads/writes and uploads): attaches the
 // stored passcode header, and only prompts on a 401 from a protected server.
 // Local servers without a passcode must not require a browser prompt.
 export async function hostFetch(input: string, init: RequestInit = {}): Promise<Response> {
@@ -30,6 +30,8 @@ export async function hostFetch(input: string, init: RequestInit = {}): Promise<
   let res = await fetch(input, { ...init, headers });
 
   if (res.status === 401) {
+    const failure = await res.clone().json().catch(() => null);
+    if (failure?.authMode === 'sso') return res;
     clearStoredPasscode();
     const retry = promptForPasscode();
     if (retry) {

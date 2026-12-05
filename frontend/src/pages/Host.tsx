@@ -1,3 +1,4 @@
+import { hostFetch } from '../lib/hostAuth';
 import { emitHostSession } from '../lib/hostSessionAuth';
 import { THEME_MEDIA_ID } from '@shared/mediaControls';
 import BoardMediaControls from '../components/host/BoardMediaControls';
@@ -51,8 +52,11 @@ export default function Host() {
   const [tab, setTab] = useState<'players' | 'log' | 'stats'>('players');
 
   useEffect(() => {
-    fetch(`${API}/boards/${boardId}`).then(r => r.json()).then(setBoard);
-    let savedRoom = getHostRoom(boardId!);
+    hostFetch(`${API}/boards/${boardId}`).then(r => {
+      if (!r.ok) throw new Error('Board unavailable');
+      return r.json();
+    }).then(setBoard).catch(error => setHostError(error.message));
+    let savedRoom = new URLSearchParams(window.location.search).get('room') ?? getHostRoom(boardId!);
 
     function startSession() {
       void emitHostSession(SOCKET_EVENTS.HOST_CREATE, { boardId, roomCode: savedRoom ?? undefined })
@@ -139,7 +143,7 @@ export default function Host() {
   }, [gameState, activeQ, roomCode]);
 
   if (!board || !gameState || !roomCode) {
-    return <div className="flex items-center justify-center h-screen text-gray-400">Starting game session...</div>;
+    return <div className="flex items-center justify-center h-screen text-gray-400">{hostError || 'Starting game session...'}</div>;
   }
 
   const answered = new Set(gameState.answeredQuestions);
