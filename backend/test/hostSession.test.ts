@@ -4,6 +4,7 @@ import type { Server, Socket } from 'socket.io';
 import { registerSocketHandlers } from '../src/socket/socketHandler.js';
 import * as gm from '../src/socket/gameManager.js';
 import * as storage from '../src/storage/boardStorage.js';
+import { hostStage } from '../src/shared/hostStage.js';
 import { SOCKET_EVENTS as E } from '../src/shared/socketEvents.js';
 
 test('host refresh resumes the full session; stale and different-board rooms create a fresh session', async () => {
@@ -63,5 +64,44 @@ test('host refresh resumes the full session; stale and different-board rooms cre
   } finally {
     created.forEach(room => gm.deleteSession(room));
     await Promise.all(boardIds.map(id => storage.deleteBoard(id)));
+  }
+});
+
+test('live commands acknowledge success and reject a stale or duplicate ruling', () => {
+  let connect!: (socket: Socket) => void;
+  const io = {
+    on: (_event: string, handler: typeof connect) => { connect = handler; },
+    to: () => ({ emit: () => {} }),
+  } as unknown as Server;
+  registerSocketHandlers(io);
+  const state = gm.createSession('board');
+  const handlers = new Map<string, (payload: unknown, ack: (result: { ok: boolean; error?: string }) => void) => void>();
+  connect({
+    rooms: new Set([`host:${state.roomCode}`]),
+    on: (event: string, handler: NonNullable<ReturnType<typeof handlers.get>>) => handlers.set(event, handler),
+  } as unknown as Socket);
+  try {
+    gm.setMode(state.roomCode, 'individual');
+    const player = gm.addPlayer(state.roomCode, 'Alice', '#fff')!;
+    gm.startGame(state.roomCode);
+    gm.openQuestion(state.roomCode, 'clue', false);
+    gm.revealClue(state.roomCode);
+    gm.enableBuzzer(state.roomCode);
+    gm.recordBuzz(state.roomCode, player.id, player.name, Date.now());
+    const ruling = { roomCode: state.roomCode, playerId: player.id, delta: 200, outcome: 'correct', expectedHostStage: hostStage(state) };
+
+    handlers.get(E.HOST_SCORE)!(ruling, result => assert.deepEqual(result, { ok: true }));
+    handlers.get(E.HOST_SCORE)!(ruling, result => assert.match(result.error ?? '', /game has moved on/));
+    assert.equal(player.score, 200);
+
+    gm.closeQuestion(state.roomCode);
+    gm.openQuestion(state.roomCode, 'another-clue', false);
+    gm.revealClue(state.roomCode);
+    gm.enableBuzzer(state.roomCode);
+    gm.recordBuzz(state.roomCode, player.id, player.name, Date.now());
+    handlers.get(E.HOST_SCORE)!(ruling, result => assert.equal(result.ok, false));
+    assert.equal(player.score, 200, 'a stale command cannot score a later clue even for the same player');
+  } finally {
+    gm.deleteSession(state.roomCode);
   }
 });

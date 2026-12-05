@@ -3,6 +3,7 @@ import type { Board, GameState } from '@shared/types';
 import { useEffect, useState } from 'react';
 import type { MediaAction, MediaPlaybackStatus } from '@shared/mediaControls';
 import { SOCKET_EVENTS } from '@shared/socketEvents';
+import { useMobileHost } from '../../hooks/useMobileHost';
 import { socket } from '../../socket';
 
 export default function BoardMediaControls({ board, gameState, roomCode }: { board: Board; gameState: GameState; roomCode: string }) {
@@ -49,6 +50,7 @@ export default function BoardMediaControls({ board, gameState, roomCode }: { boa
 function MediaPlayerControls({ roomCode, mediaId, answering, type, url }: {
   roomCode: string; mediaId: string; answering: boolean; type: string; url: string;
 }) {
+  const mobile = useMobileHost();
   const [status, setStatus] = useState<MediaPlaybackStatus | null>(null);
   useEffect(() => {
     function update(status: MediaPlaybackStatus) {
@@ -71,7 +73,7 @@ function MediaPlayerControls({ roomCode, mediaId, answering, type, url }: {
   const isPlaying = !answering && status?.playing === true;
   const toggleLabel = isPlaying ? 'Pause' : 'Play';
   const skipClass = 'flex h-11 w-11 items-center justify-center rounded-full text-slate-400 transition hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-jeopardy-gold';
-  return (
+  const controls = (
     <section className="mb-4 overflow-hidden rounded-2xl border border-white/10 bg-gradient-to-br from-slate-800 to-gray-950 p-4 shadow-lg" aria-label="Board media controls">
       <div className="mb-2 text-xs text-gray-400">Board playback · muted preview</div>
       <BoardMediaPreview type={type} url={url} status={status} />
@@ -90,6 +92,7 @@ function MediaPlayerControls({ roomCode, mediaId, answering, type, url }: {
       </div>
     </section>
   );
+  return mobile ? <details className="host-disclosure"><summary>Board playback</summary>{controls}</details> : controls;
 }
 
 function SkipIcon({ forward = false }: { forward?: boolean }) {

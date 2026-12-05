@@ -53,13 +53,13 @@ export default function PlayersTab({
     <div className="space-y-3">
       {!membershipLocked && <div className="flex gap-2">
         <input
-          className="input-field text-sm flex-1"
+          aria-label="Player name" className="input-field min-w-0 flex-1"
           placeholder="Player name..."
           value={addPlayerName}
           onChange={e => onAddPlayerNameChange(e.target.value)}
           onKeyDown={e => e.key === 'Enter' && onAddPlayer()}
         />
-        <button className="btn-primary text-sm py-1 px-3" onClick={onAddPlayer}>+</button>
+        <button className="btn-primary text-sm py-1 px-3" aria-label="Add player" onClick={onAddPlayer}>Add</button>
       </div>}
       {gameState && roomCode && <div className="space-y-1">
         <label className="flex items-center gap-2 text-sm text-gray-300">
@@ -69,7 +69,7 @@ export default function PlayersTab({
         {showTestBuzzers && <p className="text-xs text-gray-400">{gameState.phase === 'lobby' ? 'Simulate phone presses for the lobby buzzer test.' : 'Simulate player buzzes here. Results affect normal game stats and scoring.'}</p>}
       </div>}
       {players.length === 0 && (
-        <p className="text-gray-600 text-sm">No players. Add some above or share the buzzer URL.</p>
+        <p className="text-slate-300 text-sm">No players. Add some above or share the buzzer URL.</p>
       )}
       {players.map(player => (
         <div key={player.id} className="bg-gray-800 rounded-lg p-3 flex flex-col gap-2">
@@ -81,14 +81,14 @@ export default function PlayersTab({
                   <div className="flex gap-1">
                     <input
                       autoFocus
-                      className="input-field text-xs flex-1 py-1"
+                      aria-label={`Name for ${player.name}`} className="input-field min-w-0 flex-1 py-1"
                       value={renameValue}
                       onChange={e => onRenameValueChange(e.target.value)}
                       onKeyDown={e => { if (e.key === 'Enter') onSaveRename(player.id); if (e.key === 'Escape') onCancelRename(); }}
                       maxLength={LIMITS.PLAYER_NAME_MAX}
                     />
                     <button className="text-xs bg-jeopardy-gold text-jeopardy-dark font-bold px-2 py-1 rounded" onClick={() => onSaveRename(player.id)}>Save</button>
-                    <button className="text-xs bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded" onClick={onCancelRename}>✕</button>
+                    <button className="text-xs bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded" aria-label="Cancel rename" onClick={onCancelRename}>✕</button>
                   </div>
                   {renameError && <p className="text-red-400 text-xs">{renameError}</p>}
                 </div>
@@ -97,7 +97,7 @@ export default function PlayersTab({
                   <span className="font-bold text-sm truncate">{player.name}</span>
                   <button
                     className="text-gray-500 hover:text-gray-300 text-xs flex-shrink-0"
-                    title="Rename player"
+                    aria-label={`Rename ${player.name}`}
                     onClick={() => onStartRename(player)}
                   >✎</button>
                 </div>
@@ -109,7 +109,7 @@ export default function PlayersTab({
             <div className="flex gap-1 flex-shrink-0">
               {!teamMode && gameState?.phase !== 'lobby' && <button className="text-xs bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded" onClick={() => onAdjustScore(player.id, 100)}>+100</button>}
               {!teamMode && gameState?.phase !== 'lobby' && <button className="text-xs bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded" onClick={() => onAdjustScore(player.id, -100)}>-100</button>}
-              {!membershipLocked && <button className="text-xs text-red-400 hover:text-red-200 px-1" onClick={() => onRemovePlayer(player.id)}>✕</button>}
+              {!membershipLocked && <button className="text-xs text-red-400 hover:text-red-200 px-2" aria-label={`Remove ${player.name}`} onClick={() => onRemovePlayer(player.id)}>✕</button>}
             </div>
           </div>
           {showTestBuzzers && gameState && roomCode && <TestBuzzerButton

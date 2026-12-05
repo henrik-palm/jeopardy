@@ -5,10 +5,12 @@ export default function BoardGrid({
   answered,
   activeQuestionId,
   onOpenQuestion,
+  disabled = false,
 }: {
   round: Round;
   answered: Set<string>;
   activeQuestionId: string | null;
+  disabled?: boolean;
   onOpenQuestion: (q: Question) => void;
 }) {
   return (
@@ -33,7 +35,8 @@ export default function BoardGrid({
             return (
               <button
                 key={q.id}
-                disabled={isAnswered}
+                disabled={isAnswered || disabled}
+                aria-label={`${cat.name || 'Category'}, ${pv} points${isAnswered ? ', played' : ''}`}
                 onClick={() => !isAnswered && onOpenQuestion(q)}
                 className={`relative border-2 border-black text-center font-black min-h-24 py-6 text-xl transition-all
                   ${isActive ? 'bg-yellow-500 text-black border-yellow-300' :

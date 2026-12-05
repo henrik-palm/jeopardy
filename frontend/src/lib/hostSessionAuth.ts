@@ -2,7 +2,7 @@ import { socket } from '../socket';
 import { getStoredPasscode, hostFetch } from './hostAuth';
 
 // Authorize before creating/resuming a room, including projection reconnects.
-export async function emitHostSession(event: string, payload: Record<string, unknown>) {
+export async function emitHostSession(event: string, payload: Record<string, unknown>, isCurrent = () => true) {
   const response = await hostFetch('/api/host-auth');
   if (!response.ok) throw new Error('Host authentication required');
   const account = await response.json();
@@ -14,5 +14,6 @@ export async function emitHostSession(event: string, payload: Record<string, unk
     payload = { ...payload, roomCode: game?.roomCode };
   }
   const passcode = getStoredPasscode();
+  if (!isCurrent()) return;
   socket.emit(event, { ...payload, ...(passcode ? { passcode } : {}) });
 }

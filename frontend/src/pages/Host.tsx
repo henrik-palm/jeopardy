@@ -7,7 +7,7 @@ import LobbyRulesScript from '../components/host/LobbyRulesScript';
 import LobbyBuzzerTest from '../components/shared/LobbyBuzzerTest';
 import LobbySpeakerTest from '../components/shared/LobbySpeakerTest';
 import { getCompetitor, playerLabel } from '@shared/competitors';
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { socket } from '../socket';
 import { useGameStore } from '../store/gameStore';
@@ -19,7 +19,7 @@ import Leaderboard from '../components/shared/Leaderboard';
 import { getRound, isRoundComplete } from '../utils/rounds';
 import { PLAYER_COLORS } from '../utils/colors';
 import { hasPendingAnswer } from '@shared/questionFlow';
-import { getQuestionShortcut } from '../utils/questionShortcuts';
+import { getQuestionShortcut, ignoresHostShortcut } from '../utils/questionShortcuts';
 import PlayerJoinUrlSetting from '../components/host/PlayerJoinUrlSetting';
 import { playerJoinUrl } from '@shared/joinUrl';
 import ShareLink from '../components/host/ShareLink';
@@ -33,17 +33,44 @@ import LogTab from '../components/host/LogTab';
 import StatsTab from '../components/host/StatsTab';
 import { getHostRoom, saveHostRoom, clearHostRoom } from '../lib/hostRoom';
 
+import CluePicker from '../components/host/CluePicker';
+import PlayerJoinCode from '../components/shared/PlayerJoinCode';
+import { useMobileHost } from '../hooks/useMobileHost';
+import { hostStage, type HostCommand } from '@shared/hostStage';
+
 const API = '/api';
 
 export default function Host() {
   const { boardId } = useParams<{ boardId: string }>();
+  return boardId ? <HostSession key={boardId} boardId={boardId} /> : null;
+}
+
+function HostSession({ boardId }: { boardId: string }) {
   const navigate = useNavigate();
-  const { gameState, setGameState, roomCode, setRoomCode, gameLog, addLog, clearLog } = useGameStore();
+  const gameLog = useGameStore(store => store.gameLog);
+  const addLog = useGameStore(store => store.addLog);
+  const clearLog = useGameStore(store => store.clearLog);
+  const [gameState, setGameState] = useState<GameState | null>(null);
+  const roomCode = gameState?.roomCode;
   const [board, setBoard] = useState<Board | null>(null);
-  const [activeQ, setActiveQ] = useState<Question | null>(null);
+  const mobile = useMobileHost();
+  const screenRef = useRef<HTMLDivElement>(null);
+  const gameMenu = useRef<HTMLDetailsElement>(null);
+  const [browsing, setBrowsing] = useState(false);
+  const [showingPlayers, setShowingPlayers] = useState(false);
+  const [connection, setConnection] = useState<'disconnected' | 'syncing' | 'ready' | 'closed'>('disconnected');
+  const ready = connection === 'ready';
+  const [commandPending, setCommandPending] = useState(false);
+  const [commandMessage, setCommandMessage] = useState('');
+  const pendingCommand = useRef<symbol>();
+  const restorePicker = useRef<{ category: string; top: number }>();
+  const reconnectRoom = useRef<() => void>();
+  const activeQ = gameState?.activeQuestionId && board
+    ? getRound(board, gameState).categories.flatMap(category => category.questions)
+      .find(question => question.id === gameState.activeQuestionId) ?? null
+    : null;
+  const active = !!activeQ || !!gameState?.finalJeopardy;
   const [addPlayerName, setAddPlayerName] = useState('');
-  const [buzzWinner, setBuzzWinner] = useState<string | null>(null);
-  const [buzzWinnerId, setBuzzWinnerId] = useState<string | null>(null);
   const [renamingPlayerId, setRenamingPlayerId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
   const [renameError, setRenameError] = useState('');
@@ -56,32 +83,54 @@ export default function Host() {
       if (!r.ok) throw new Error('Board unavailable');
       return r.json();
     }).then(setBoard).catch(error => setHostError(error.message));
-    let savedRoom = new URLSearchParams(window.location.search).get('room') ?? getHostRoom(boardId!);
+    let savedRoom = new URLSearchParams(window.location.search).get('room') ?? getHostRoom(boardId);
 
-    function startSession() {
-      void emitHostSession(SOCKET_EVENTS.HOST_CREATE, { boardId, roomCode: savedRoom ?? undefined })
-        .catch(error => setHostError(error.message));
+    let disposed = false;
+    let attempt = 0;
+    let roomClosed = false;
+    function disconnect() {
+      attempt++;
+      if (!roomClosed) setConnection('disconnected');
+      if (pendingCommand.current) setCommandMessage('Connection lost. Check the game state before retrying.');
+      pendingCommand.current = undefined;
+      setCommandPending(false);
     }
+    function startSession() {
+      if (roomClosed) return;
+      disconnect();
+      setConnection('syncing');
+      const request = attempt;
+      const isCurrent = () => !disposed && request === attempt && socket.connected;
+      return emitHostSession(SOCKET_EVENTS.HOST_CREATE, { boardId, roomCode: savedRoom ?? undefined }, isCurrent)
+        .catch(error => { if (isCurrent()) setHostError(error.message); });
+    }
+    reconnectRoom.current = startSession;
 
-    socket.on('error', ({ message }: { message: string }) => setHostError(message));
-    socket.on(SOCKET_EVENTS.GAME_STATE, (state: GameState) => {
+    function receiveState(state: GameState) {
+      if (state.roomCode !== savedRoom) return;
       setGameState(state);
-      setHostError('');
-      setRoomCode(state.roomCode);
-    });
-    socket.on(SOCKET_EVENTS.BUZZ_WINNER, ({ playerName, playerId }: { playerName: string; playerId: string }) => {
-      setBuzzWinner(playerName);
-      setBuzzWinnerId(playerId);
+    }
+    function receiveError({ message }: { message: string }) { setHostError(message); }
+    function roomEnded({ roomCode: endedRoom }: { roomCode: string }) {
+      if (endedRoom !== savedRoom) return;
+      roomClosed = true;
+      setConnection('closed');
+    }
+    socket.on(SOCKET_EVENTS.GAME_ENDED, roomEnded);
+    socket.on('error', receiveError);
+    socket.on('disconnect', disconnect);
+    socket.on(SOCKET_EVENTS.GAME_STATE, receiveState);
+    socket.on(SOCKET_EVENTS.BUZZ_WINNER, ({ playerName }: { playerName: string }) => {
       addLog({ type: 'buzz', msg: `${playerName} buzzed in`, player: playerName });
     });
     socket.on(SOCKET_EVENTS.HOST_CREATED, ({ roomCode: rc, state, resumed }: { roomCode: string; state: GameState; resumed?: boolean }) => {
+      if (state.boardId !== boardId) return;
       setSessionNotice(savedRoom && !resumed ? 'The previous room is no longer available. A new game has been started.' : '');
       savedRoom = rc;
-      saveHostRoom(boardId!, rc);
-      setRoomCode(rc);
+      setConnection('ready');
+      setHostError('');
+      saveHostRoom(boardId, rc);
       setGameState(state);
-      setBuzzWinner(state.buzzedPlayerName);
-      setBuzzWinnerId(state.buzzedPlayerId);
       if (!resumed) {
         clearLog();
         addLog({ type: 'open', msg: 'Game session started' });
@@ -93,14 +142,16 @@ export default function Host() {
     socket.on('connect', startSession);
     // Defer until after React's StrictMode effect cleanup/replay so a fresh
     // mount on an already-connected socket creates only one room.
-    let disposed = false;
     if (socket.connected) queueMicrotask(() => { if (!disposed) startSession(); });
 
     return () => {
       disposed = true;
-      socket.off('error');
+      socket.off('error', receiveError);
+      socket.off(SOCKET_EVENTS.GAME_ENDED, roomEnded);
+      socket.off('disconnect', disconnect);
+      reconnectRoom.current = undefined;
       socket.off('connect', startSession);
-      socket.off('game:state');
+      socket.off(SOCKET_EVENTS.GAME_STATE, receiveState);
       socket.off('buzz:winner');
       socket.off('host:created');
       socket.off('fj:host-log');
@@ -108,18 +159,30 @@ export default function Host() {
   }, [boardId]);
 
   useEffect(() => {
-    if (!gameState || !board) return;
-    if (!gameState.activeQuestionId) { setActiveQ(null); return; }
-    const round = getRound(board, gameState);
-    const q = round.categories.flatMap(c => c.questions).find(q => q.id === gameState.activeQuestionId);
-    setActiveQ(q ?? null);
-  }, [gameState?.activeQuestionId, board, gameState?.currentRoundIndex]);
+    const viewport = window.visualViewport;
+    if (!mobile || !viewport) return;
+    function resize() {
+      if (viewport!.scale === 1) screenRef.current?.style.setProperty('--host-viewport-height', `${viewport!.height}px`);
+    }
+    resize();
+    viewport.addEventListener('resize', resize);
+    return () => viewport.removeEventListener('resize', resize);
+  }, [mobile, active]);
+
+  useLayoutEffect(() => {
+    if (!mobile || active || !restorePicker.current) return;
+    const { category, top } = restorePicker.current;
+    restorePicker.current = undefined;
+    window.scrollTo(0, top);
+    [...(screenRef.current?.querySelectorAll<HTMLButtonElement>('[data-category-id]') ?? [])]
+      .find(button => button.dataset.categoryId === category)?.focus({ preventScroll: true });
+  }, [mobile, active]);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      const target = event.target as HTMLElement | null;
       if (event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey ||
-          target?.closest('input, textarea, select, [contenteditable="true"]')) return;
+          ignoresHostShortcut(event.target)) return;
+      if (!ready || commandPending || showingPlayers || browsing) return;
       if (!gameState?.activeQuestionId || gameState.phase === 'finished' || gameState.finalJeopardy || !activeQ) return;
       if (activeQ.isDailyDouble) {
         if (!gameState.dailyDouble && (event.code === 'Space' || event.key === ' ')) {
@@ -140,10 +203,10 @@ export default function Host() {
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [gameState, activeQ, roomCode]);
+  }, [gameState, activeQ, roomCode, ready, commandPending, showingPlayers, browsing]);
 
   if (!board || !gameState || !roomCode) {
-    return <div className="flex items-center justify-center h-screen text-gray-400">{hostError || 'Starting game session...'}</div>;
+    return <div className="flex items-center justify-center h-screen text-gray-400">{hostError || 'Starting game session…'}</div>;
   }
 
   const answered = new Set(gameState.answeredQuestions);
@@ -155,60 +218,86 @@ export default function Host() {
     return round.categories.find(c => c.questions.some(cq => cq.id === q.id))?.name ?? '';
   }
 
+  function emitWhileReady(event: string, payload: object, ack?: (result: { ok: boolean; error?: string }) => void) {
+    if (!ready || !socket.connected) return;
+    if (ack) socket.emit(event, { roomCode, ...payload }, ack);
+    else socket.emit(event, { roomCode, ...payload });
+  }
+
+  const runCommand: HostCommand = (event, payload = {}, onSuccess) => {
+    if (!ready || !socket.connected || pendingCommand.current) return;
+    const request = Symbol();
+    pendingCommand.current = request;
+    setCommandPending(true);
+    setCommandMessage('Applying action…');
+    setHostError('');
+    socket.volatile.timeout(5000).emit(event, { roomCode, ...payload, expectedHostStage: hostStage(gameState) },
+      (error: Error | null, result?: { ok: boolean; error?: string }) => {
+        if (pendingCommand.current !== request) return;
+        pendingCommand.current = undefined;
+        setCommandPending(false);
+        setCommandMessage('');
+        if (error) {
+          setCommandMessage('Action was not confirmed. Check the synced game state before retrying.');
+          reconnectRoom.current?.();
+        } else if (!result?.ok) {
+          setHostError(result?.error ?? 'Could not apply that action.');
+        } else {
+          if ((event === SOCKET_EVENTS.HOST_SCORE && 'outcome' in payload) || event === SOCKET_EVENTS.HOST_WRONG_REOPEN || event === SOCKET_EVENTS.HOST_FJ_JUDGE) {
+            setCommandMessage('Judgment recorded');
+          }
+          onSuccess?.();
+        }
+      });
+  };
+
   function openQuestion(q: Question) {
-    if (gameState && (hasPendingAnswer(gameState) || gameState.dailyDouble)) return;
-    setBuzzWinner(null);
-    setBuzzWinnerId(null);
-    socket.emit(SOCKET_EVENTS.HOST_OPEN_QUESTION, { roomCode, questionId: q.id, isDailyDouble: !!q.isDailyDouble });
-    if (q.isDailyDouble) {
-      addLog({ type: 'dd', msg: `Daily Double selected — ${q.value} (${getCatName(q)})` });
-    } else {
-      addLog({ type: 'open', msg: `Opened ${q.value} — ${getCatName(q)}` });
-    }
+    if (!gameState || hasPendingAnswer(gameState) || gameState.dailyDouble) return;
+    const category = round.categories.find(item => item.questions.some(question => question.id === q.id));
+    if (mobile && category && !active) restorePicker.current = { category: category.id, top: window.scrollY };
+    if (mobile && category && restorePicker.current) restorePicker.current.category = category.id;
+    runCommand(SOCKET_EVENTS.HOST_OPEN_QUESTION, { questionId: q.id, isDailyDouble: !!q.isDailyDouble }, () => {
+      setBrowsing(false);
+      addLog({ type: q.isDailyDouble ? 'dd' : 'open', msg: `Selected ${q.value} — ${getCatName(q)}` });
+    });
   }
 
   function activateDD() {
-    socket.emit(SOCKET_EVENTS.HOST_ACTIVATE_DD, { roomCode, boardHighValue: Math.max(...round.pointValues) });
-    addLog({ type: 'dd', msg: 'Daily Double activated' });
+    runCommand(SOCKET_EVENTS.HOST_ACTIVATE_DD, { boardHighValue: Math.max(...round.pointValues) },
+      () => addLog({ type: 'dd', msg: 'Daily Double activated' }));
   }
 
   function revealDD() {
-    socket.emit(SOCKET_EVENTS.HOST_REVEAL_DD, { roomCode });
-    addLog({ type: 'dd', msg: 'Daily Double clue revealed' });
+    runCommand(SOCKET_EVENTS.HOST_REVEAL_DD, {}, () => addLog({ type: 'dd', msg: 'Daily Double clue revealed' }));
   }
 
   function closeQuestion() {
-    if (gameState && hasPendingAnswer(gameState)) return;
-    setBuzzWinner(null);
-    setBuzzWinnerId(null);
+    if (!gameState || hasPendingAnswer(gameState)) return;
     const label = activeQ ? `${activeQ.value} — ${getCatName(activeQ)}` : 'question';
-    socket.emit(SOCKET_EVENTS.HOST_CLOSE_QUESTION, { roomCode });
-    addLog({ type: 'close', msg: `Closed ${label}` });
+    runCommand(SOCKET_EVENTS.HOST_CLOSE_QUESTION, {}, () => {
+      addLog({ type: 'close', msg: `Closed ${label}` });
+    });
   }
 
   function revealClue() {
-    socket.emit(SOCKET_EVENTS.HOST_REVEAL_CLUE, { roomCode });
+    runCommand(SOCKET_EVENTS.HOST_REVEAL_CLUE);
   }
 
   function enableBuzzer() {
-    if (gameState && hasPendingAnswer(gameState)) return;
-    setBuzzWinner(null);
-    setBuzzWinnerId(null);
-    socket.emit(SOCKET_EVENTS.HOST_ENABLE_BUZZER, { roomCode });
+    if (!gameState || hasPendingAnswer(gameState)) return;
+    runCommand(SOCKET_EVENTS.HOST_ENABLE_BUZZER);
   }
 
   function lockBuzzer() {
-    socket.emit(SOCKET_EVENTS.HOST_LOCK_BUZZER, { roomCode });
+    runCommand(SOCKET_EVENTS.HOST_LOCK_BUZZER);
   }
 
   function resetBuzzer() {
-    setBuzzWinner(null);
-    setBuzzWinnerId(null);
-    socket.emit(SOCKET_EVENTS.HOST_RESET_BUZZER, { roomCode });
+    runCommand(SOCKET_EVENTS.HOST_RESET_BUZZER);
   }
 
   function showAnswer() {
-    socket.emit(SOCKET_EVENTS.HOST_SHOW_RESPONSE, { roomCode });
+    runCommand(SOCKET_EVENTS.HOST_SHOW_RESPONSE);
   }
 
   function awardPoints(playerId: string, correct: boolean) {
@@ -216,39 +305,32 @@ export default function Host() {
     const value = isDD ? (gameState!.dailyDouble!.wager ?? 0) : (activeQ?.value ?? 0);
     const delta = correct ? value : -value;
     const player = getCompetitor(gameState!, playerId);
-    socket.emit(SOCKET_EVENTS.HOST_SCORE, { roomCode, playerId, delta, outcome: correct ? 'correct' : 'wrong', isDailyDouble: isDD });
-    if (correct) {
-      addLog({ type: 'correct', msg: `${player?.name} answered correctly (+${value})`, player: player?.name });
-    } else {
-      addLog({ type: 'wrong', msg: `${player?.name} answered wrong (-${value})`, player: player?.name });
-    }
-    // Keep both Daily Double outcomes open for answer reveal and an explicit close.
+    runCommand(SOCKET_EVENTS.HOST_SCORE, { playerId, delta, outcome: correct ? 'correct' : 'wrong', isDailyDouble: isDD },
+      () => addLog({ type: correct ? 'correct' : 'wrong', msg: `${player?.name} answered ${correct ? 'correctly' : 'incorrectly'} (${correct ? '+' : '−'}${value})`, player: player?.name }));
   }
 
   function markWrongAndReopen(playerId: string) {
     const value = activeQ?.value ?? 0;
     const player = getCompetitor(gameState!, playerId);
-    socket.emit(SOCKET_EVENTS.HOST_WRONG_REOPEN, { roomCode, playerId, delta: -value });
-    addLog({ type: 'wrong', msg: `${player?.name ?? 'Player'} answered wrong (-${value})`, player: player?.name });
-    setBuzzWinner(null);
-    setBuzzWinnerId(null);
+    runCommand(SOCKET_EVENTS.HOST_WRONG_REOPEN, { playerId, delta: -value },
+      () => addLog({ type: 'wrong', msg: `${player?.name ?? 'Player'} answered wrong (-${value})`, player: player?.name }));
   }
 
   function adjustScore(playerId: string, delta: number) {
     const player = getCompetitor(gameState!, playerId);
-    socket.emit(SOCKET_EVENTS.HOST_SCORE, { roomCode, playerId, delta });
-    addLog({ type: 'score', msg: `${player?.name} score adjusted ${delta > 0 ? '+' : ''}${delta}`, player: player?.name });
+    runCommand(SOCKET_EVENTS.HOST_SCORE, { playerId, delta }, () =>
+      addLog({ type: 'score', msg: `${player?.name} score adjusted ${delta > 0 ? '+' : ''}${delta}`, player: player?.name }));
   }
 
   function addPlayer() {
     if (!addPlayerName.trim()) return;
     const color = PLAYER_COLORS[(gameState?.players.length ?? 0) % PLAYER_COLORS.length];
-    socket.emit(SOCKET_EVENTS.HOST_ADD_PLAYER, { roomCode, name: addPlayerName.trim(), color });
+    emitWhileReady(SOCKET_EVENTS.HOST_ADD_PLAYER, { name: addPlayerName.trim(), color });
     setAddPlayerName('');
   }
 
   function removePlayer(playerId: string) {
-    socket.emit(SOCKET_EVENTS.HOST_REMOVE_PLAYER, { roomCode, playerId });
+    emitWhileReady(SOCKET_EVENTS.HOST_REMOVE_PLAYER, { playerId });
   }
 
   function startRenamePlayer(player: { id: string; name: string }) {
@@ -265,7 +347,7 @@ export default function Host() {
   function saveRenamePlayer(playerId: string) {
     const trimmed = renameValue.trim();
     if (!trimmed) { setRenameError('Name cannot be empty'); return; }
-    socket.emit(SOCKET_EVENTS.HOST_RENAME_PLAYER, { roomCode, playerId, newName: trimmed }, (res: { ok: boolean; error?: string }) => {
+    emitWhileReady(SOCKET_EVENTS.HOST_RENAME_PLAYER, { playerId, newName: trimmed }, (res: { ok: boolean; error?: string }) => {
       if (res.ok) {
         setRenamingPlayerId(null);
         setRenameError('');
@@ -279,27 +361,32 @@ export default function Host() {
     const totalQuestions = board!.rounds.reduce((n, r) => n + r.categories.reduce((n2, c) => n2 + c.questions.length, 0), 0);
     const remaining = totalQuestions - gameState!.answeredQuestions.length;
     if (remaining > 0 && !confirm(`${remaining} clue(s) haven't been played yet. Start Final Jeopardy anyway?`)) return;
-    socket.emit(SOCKET_EVENTS.HOST_FJ_START, { roomCode });
+    gameMenu.current?.removeAttribute('open');
+    runCommand(SOCKET_EVENTS.HOST_FJ_START);
   }
 
   function nextRound() {
-    socket.emit(SOCKET_EVENTS.HOST_NEXT_ROUND, { roomCode });
+    gameMenu.current?.removeAttribute('open');
+    runCommand(SOCKET_EVENTS.HOST_NEXT_ROUND);
   }
 
   function endGame() {
     if (!confirm('End the game and show the leaderboard?')) return;
-    socket.emit(SOCKET_EVENTS.HOST_END_GAME, { roomCode });
+    gameMenu.current?.removeAttribute('open');
+    runCommand(SOCKET_EVENTS.HOST_END_GAME);
   }
 
   function resumeGame() {
-    socket.emit(SOCKET_EVENTS.HOST_RESUME_GAME, { roomCode });
+    runCommand(SOCKET_EVENTS.HOST_RESUME_GAME);
   }
 
   function closeRoom() {
     if (!confirm('Close this room? This ends the session for everyone and cannot be undone.')) return;
-    clearHostRoom(boardId!);
-    socket.emit(SOCKET_EVENTS.HOST_END, { roomCode });
-    navigate('/');
+    gameMenu.current?.removeAttribute('open');
+    runCommand(SOCKET_EVENTS.HOST_END, {}, () => {
+      clearHostRoom(boardId);
+      navigate('/');
+    });
   }
   const boardUrl = `${window.location.origin}/board/${roomCode}`;
   const buzzUrl = playerJoinUrl(roomCode, gameState.settings.playerJoinBaseUrl || window.location.origin);
@@ -317,262 +404,237 @@ export default function Host() {
   })).sort((a, b) => b.score - a.score);
 
   function setLockout(ms: number) {
-    socket.emit(SOCKET_EVENTS.HOST_SET_LOCKOUT, { roomCode, ms });
+    emitWhileReady(SOCKET_EVENTS.HOST_SET_LOCKOUT, { ms });
   }
 
+  const lobby = gameState.phase === 'lobby';
+  const finished = gameState.phase === 'finished';
+  const canAdvance = gameState.phase === 'playing' && !activeQ && !gameState.finalJeopardy;
+  const showFinal = canAdvance && !!board.finalJeopardy;
+  const roundAction = canAdvance && roundComplete && (!isLastRound || showFinal);
+  const canBrowse = !!activeQ && !gameState.clueVisible && !gameState.dailyDouble && !gameState.finalJeopardy;
+  const showingClue = mobile && active && !(browsing && canBrowse) && !showingPlayers;
+  const showingBoard = !lobby && !finished && (!mobile || (!showingClue && !showingPlayers));
+  const liveView = showingClue || (mobile && active && showingPlayers);
+  const commandsDisabled = !ready || commandPending;
+  const playersPanel = (
+    <PlayersTab
+      gameState={gameState}
+      roomCode={roomCode}
+      teamMode={gameState.mode === 'teams'}
+      membershipLocked={gameState.mode === 'teams' && gameState.phase !== 'lobby'}
+      players={gameState.players}
+      addPlayerName={addPlayerName}
+      onAddPlayerNameChange={setAddPlayerName}
+      onAddPlayer={addPlayer}
+      renamingPlayerId={renamingPlayerId}
+      renameValue={renameValue}
+      onRenameValueChange={setRenameValue}
+      renameError={renameError}
+      onStartRename={startRenamePlayer}
+      onCancelRename={cancelRenamePlayer}
+      onSaveRename={saveRenamePlayer}
+      onAdjustScore={adjustScore}
+      onRemovePlayer={removePlayer}
+    />
+  );
+  const cluePanel = gameState.finalJeopardy ? (
+    <HostFinalPanel roomCode={roomCode} gameState={gameState} board={board} runCommand={runCommand} shortcutsEnabled={!showingPlayers}
+      mediaControls={<BoardMediaControls board={board} gameState={gameState} roomCode={roomCode} />} />
+  ) : activeQ?.isDailyDouble && gameState.dailyDouble ? (
+    <DDHostPanel
+      roomCode={roomCode}
+      gameState={gameState}
+      activeQ={activeQ}
+      runCommand={runCommand}
+      shortcutsEnabled={!showingPlayers}
+      onAward={awardPoints}
+      onReveal={revealDD}
+      onShowAnswer={showAnswer}
+      onClose={closeQuestion}
+      category={getCatName(activeQ)}
+      mediaControls={<BoardMediaControls board={board} gameState={gameState} roomCode={roomCode} />}
+    />
+  ) : activeQ ? (
+    <ActiveQuestionPanel
+      key={activeQ.id}
+      category={getCatName(activeQ)}
+      statusContent={<>
+        <QuestionCountdown gameState={gameState} />
+        {(gameState.buzzerState === 'open' || hasPendingAnswer(gameState)) && <BuzzerStatus gameState={gameState} />}
+      </>}
+      mediaControls={<BoardMediaControls board={board} gameState={gameState} roomCode={roomCode} />}
+      activeQ={activeQ}
+      clueVisible={gameState.clueVisible}
+      readingClue={!!gameState.clueRecordingId}
+      onRevealClue={activeQ.isDailyDouble ? activateDD : revealClue}
+      responseVisible={gameState.responseVisible}
+      buzzerState={gameState.buzzerState}
+      buzzWinner={gameState.buzzedPlayerName}
+      buzzWinnerId={gameState.buzzedPlayerId}
+      players={gameState.players}
+      buzzLockouts={gameState.buzzLockouts}
+      buzzHistory={gameState.buzzHistory}
+      collectingBuzzes={!!gameState.buzzWindow}
+      buzzedPlayerId={gameState.buzzedPlayerId}
+      onShowAnswer={showAnswer}
+      onEnableBuzzer={enableBuzzer}
+      onLockBuzzer={lockBuzzer}
+      onResetBuzzer={resetBuzzer}
+      onAward={awardPoints}
+      onMarkWrong={markWrongAndReopen}
+      onClose={closeQuestion}
+    />
+  ) : null;
+
   return (
-    <div className="min-h-screen bg-gray-950 flex flex-col text-white">
-      {/* Header */}
-      <div className="bg-gray-900 border-b border-gray-700 px-4 py-3 flex items-center gap-4 flex-wrap">
-        <button onClick={closeRoom} className="text-gray-400 hover:text-white text-sm">Close Room</button>
-        <h1 className="text-xl font-black text-jeopardy-gold">{board.name}</h1>
-        <div className="bg-gray-800 rounded px-3 py-1 text-sm">
-          Round {gameState.currentRoundIndex + 1} of {board.rounds.length}
-          {round.name ? ` — ${round.name}` : ''}
-        </div>
-        <div className="ml-auto flex gap-3 items-center flex-wrap">
-          {gameState.phase === 'playing' && !isLastRound && (
-            <button
-              className={`text-sm py-1 px-3 rounded font-bold ${roundComplete ? 'bg-jeopardy-gold text-jeopardy-dark' : 'btn-ghost'}`}
-              disabled={!!gameState.activeQuestionId}
-              onClick={nextRound}
-            >
-              Next Round →
-            </button>
-          )}
-          {gameState.phase === 'playing' && board.finalJeopardy && !gameState.finalJeopardy && (
-            <button
-              className="bg-jeopardy-gold text-jeopardy-dark text-sm py-1 px-3 rounded font-bold hover:brightness-110 transition-all"
-              onClick={startFinalJeopardy}
-            >
-              ⚡ Start Final Jeopardy
-            </button>
-          )}
-          <div className="bg-gray-800 rounded px-3 py-1 text-sm">
-            Room: <span className="text-jeopardy-gold font-black tracking-widest text-lg">{roomCode}</span>
-          </div>
-          <div className="flex items-center gap-3">
-            <a href={boardUrl} target="_blank" rel="noopener" className="btn-ghost text-sm py-1 px-3">📺 Board View</a>
-            <button className="bg-jeopardy-gold text-jeopardy-dark text-sm py-2 px-4 rounded font-bold hover:brightness-110"
-              onClick={() => socket.emit(SOCKET_EVENTS.HOST_MEDIA_COMMAND, { roomCode, mediaId: THEME_MEDIA_ID, action: 'play' })}>
-              Play theme
-            </button>
-          </div>
-          <div className="bg-gray-800 rounded px-3 py-1 text-sm flex items-center gap-2">
-            <span className="text-gray-400">Lockout:</span>
-            <select
-              className="bg-gray-800 text-white text-sm"
-              value={gameState.settings.lockoutMs}
-              onChange={e => setLockout(Number(e.target.value))}
-            >
-              <option value={0}>Off</option>
-              <option value={250}>250ms</option>
-              <option value={500}>500ms</option>
-              <option value={1000}>1000ms</option>
-            </select>
-          </div>
-          <AnswerTimeSetting seconds={gameState.settings.answerTimeS ?? 10}
-            onChange={seconds => socket.emit(SOCKET_EVENTS.HOST_SET_ANSWER_TIME, { roomCode, seconds })} />
-          <AnswerTimeSetting label="Daily Double time" max={300} seconds={gameState.settings.dailyDoubleTimeS ?? 15}
-            onChange={seconds => socket.emit(SOCKET_EVENTS.HOST_SET_DD_TIME, { roomCode, seconds })} />
-          {gameState.phase === 'playing' && (
-            <button className="btn-danger text-sm py-1 px-3" onClick={endGame}>End Game</button>
-          )}
-        </div>
-      </div>
-
-      {hostError && <p role="alert" className="bg-red-950 text-red-300 px-4 py-2">{hostError}</p>}
-      {sessionNotice && <p role="status" className="bg-gray-900 text-jeopardy-gold px-4 py-2">{sessionNotice}</p>}
-      {/* Game-over banner */}
-      {gameState.phase === 'finished' && (
-        <div className="bg-jeopardy-gold text-jeopardy-dark px-4 py-2 flex items-center gap-4 flex-wrap font-bold">
-          <span>🏁 Game ended</span>
-          <div className="ml-auto flex gap-2">
-            <button className="bg-jeopardy-dark text-white text-sm py-1 px-3 rounded" onClick={resumeGame}>Resume</button>
-            <button className="bg-red-700 text-white text-sm py-1 px-3 rounded" onClick={closeRoom}>Close Room</button>
+    <div ref={screenRef} data-active={liveView} className="host-screen min-h-screen bg-gray-950 flex flex-col text-white">
+      <header className="host-header bg-gray-900 border-b border-gray-700 px-3 py-2 flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <h1 className="truncate text-base lg:text-xl font-bold text-jeopardy-gold">{board.name}</h1>
+          <div className="flex flex-wrap gap-x-2 text-xs text-slate-300">
+            <span>{lobby ? 'Lobby' : `Round ${gameState.currentRoundIndex + 1} of ${board.rounds.length}`}</span>
+            <span className="whitespace-nowrap">Room <strong className="text-white">{roomCode}</strong></span>
+            <span role="status" className={ready ? 'text-emerald-300' : 'text-amber-300'}>
+              {{ closed: 'Room closed', ready: 'Connected', syncing: 'Syncing game…', disconnected: 'Disconnected' }[connection]}
+            </span>
           </div>
         </div>
-      )}
-
-      {/* Prompt when the last round is complete and the board has Final Jeopardy */}
-      {gameState.phase === 'playing' && isLastRound && roundComplete && !gameState.activeQuestionId && board.finalJeopardy && !gameState.finalJeopardy && (
-        <div className="bg-jeopardy-blue px-4 py-2 flex items-center gap-4 flex-wrap font-bold text-white">
-          <span>⚡ Last round complete — start Final Jeopardy or end the game.</span>
-          <div className="ml-auto flex gap-2">
-            <button className="bg-jeopardy-gold text-jeopardy-dark text-sm py-1 px-3 rounded" onClick={startFinalJeopardy}>Start Final Jeopardy</button>
-            <button className="bg-red-700 text-white text-sm py-1 px-3 rounded" onClick={endGame}>End Game</button>
-          </div>
-        </div>
-      )}
-
-      {gameState.phase === 'finished' ? (
-        <div className="flex-1 overflow-auto p-8">
-          <Leaderboard gameState={gameState} />
-        </div>
-      ) : (
-      <div className="flex-1 flex flex-col lg:flex-row gap-0 overflow-hidden">
-        {/* Left: Board grid */}
-        <div className="flex-1 min-w-0 overflow-auto p-3">
-          {gameState.phase === 'lobby' ? (
-            <section className="mx-auto max-w-2xl space-y-6 p-3" aria-label="Lobby setup">
-              <div><h2 className="text-3xl font-black text-jeopardy-gold">Game lobby</h2>
-                <p className="text-gray-300 mt-2">Choose a mode, let players join, then press Start game. The board view displays the QR code and live roster.</p></div>
-              <PlayerJoinUrlSetting roomCode={roomCode} baseUrl={gameState.settings.playerJoinBaseUrl} />
-              <TeamsPanel gameState={gameState} roomCode={roomCode} />
-              <LobbyRulesScript />
-            </section>
-          ) : <>
-            <BoardGrid
-              round={round}
-              answered={answered}
-              activeQuestionId={gameState.activeQuestionId}
-              onOpenQuestion={openQuestion}
-            />
-            <div className="mt-4">
-              <LobbyRulesScript initiallyOpen={false} />
+        <div className="relative flex shrink-0 items-center gap-2">
+          {connection === 'closed' ? <button className="btn-ghost px-2 text-sm" onClick={() => {
+            clearHostRoom(boardId);
+            navigate('/');
+          }}>Dashboard</button> : !ready && (!socket.connected || hostError) && <button className="btn-ghost px-2 text-sm"
+            onClick={() => socket.connected ? reconnectRoom.current?.() : socket.connect()}>Reconnect</button>}
+          {mobile && (showingPlayers || (active && browsing)) && <button className="btn-ghost px-2 text-sm"
+            onClick={() => { setShowingPlayers(false); setBrowsing(false); }}>{active ? 'Back to clue' : 'Back to board'}</button>}
+          <details ref={gameMenu} className="host-menu">
+            <summary className="rounded border border-slate-600 px-2 py-1 text-sm font-bold">Game menu</summary>
+            <div className="host-menu-content absolute right-0 top-full z-20 mt-1 w-80 max-w-[calc(100vw-1.5rem)] space-y-3 rounded-lg border border-slate-600 p-3 shadow-xl">
+              {!lobby && !finished && mobile && !showingPlayers && <button className="btn-ghost w-full text-sm" onClick={() => {
+                gameMenu.current?.removeAttribute('open');
+                setShowingPlayers(true);
+              }}>Players &amp; scores</button>}
+              <div className="flex flex-wrap items-center gap-2">
+                <a href={boardUrl} target="_blank" rel="noopener" className="host-touch-link btn-ghost text-sm py-1 px-3">📺 Board View</a>
+                <button className="btn-ghost text-sm" disabled={!ready} onClick={() =>
+                  emitWhileReady(SOCKET_EVENTS.HOST_MEDIA_COMMAND, { mediaId: THEME_MEDIA_ID, action: 'play' })}>Play theme</button>
+              </div>
+              <ShareLink label="Projector board link" url={boardUrl} />
+              <ShareLink label="Player buzzer link" url={buzzUrl} open />
+              <ShareLink label="Projector QR code" url={qrUrl} open />
+              {!lobby && !finished && <LobbyRulesScript initiallyOpen={false} />}
+              <fieldset disabled={!ready} className="min-w-0 space-y-2 border-t border-slate-700 pt-3">
+                <label className="flex items-center justify-between gap-2 text-sm">
+                  Early-buzz lockout
+                  <select className="input-field w-auto text-sm" value={gameState.settings.lockoutMs} onChange={event => setLockout(Number(event.target.value))}>
+                    <option value={0}>Off</option><option value={250}>250ms</option><option value={500}>500ms</option><option value={1000}>1000ms</option>
+                  </select>
+                </label>
+                <AnswerTimeSetting seconds={gameState.settings.answerTimeS ?? 10} onChange={seconds => emitWhileReady(SOCKET_EVENTS.HOST_SET_ANSWER_TIME, { seconds })} />
+                <AnswerTimeSetting label="Daily Double time" max={300} seconds={gameState.settings.dailyDoubleTimeS ?? 15}
+                  onChange={seconds => emitWhileReady(SOCKET_EVENTS.HOST_SET_DD_TIME, { seconds })} />
+              </fieldset>
+              {canAdvance && !roundAction && (!isLastRound || showFinal) && <div className="flex flex-wrap gap-2 border-t border-slate-700 pt-3">
+                {!isLastRound && <button className="btn-ghost text-sm" disabled={commandsDisabled} onClick={nextRound}>Next Round →</button>}
+                {showFinal && <button className="btn-ghost text-sm" disabled={commandsDisabled} onClick={startFinalJeopardy}>Start Final Jeopardy</button>}
+              </div>}
+              <div className="flex flex-wrap gap-2 border-t border-slate-700 pt-3">
+                {!lobby && !finished && <button className="btn-danger text-sm" disabled={commandsDisabled} onClick={endGame}>End Game</button>}
+                <button className="btn-ghost text-sm" disabled={commandsDisabled} onClick={closeRoom}>Close Room</button>
+              </div>
             </div>
-          </>}
-
-          {/* Share links */}
-          <div className="mt-4 space-y-2">
-            <ShareLink label="Board view (project this)" url={boardUrl} open />
-            <ShareLink label="Player buzzer (share with players)" url={buzzUrl} open />
-            <ShareLink label="Player QR code (project this)" url={qrUrl} open />
-          </div>
+          </details>
         </div>
+      </header>
 
-        {/* Right panel */}
-        <div className="w-full lg:w-1/3 shrink-0 bg-gray-900 border-t lg:border-t-0 lg:border-l border-gray-700 flex flex-col overflow-hidden">
+      {hostError && <p role="alert" className="bg-red-950 text-red-200 px-3 py-2 text-sm">{hostError}</p>}
+      {sessionNotice && !hostError && !commandMessage && <p role="status" className="bg-gray-900 text-jeopardy-gold px-3 py-2 text-sm">{sessionNotice}</p>}
+      {commandMessage && <p role="status" className="host-action-message bg-slate-900 px-3 py-1 text-sm">{commandMessage}</p>}
 
-          {/* Active question panel */}
-          <div className="p-5 xl:p-6 border-b border-gray-700 flex-shrink-0">
-            {gameState.phase === 'lobby' ? (
-              <div className="space-y-4">
-              <LobbySpeakerTest roomCode={roomCode} />
-              <LobbyBuzzerTest gameState={gameState} onAction={action => {
-                socket.emit(SOCKET_EVENTS.HOST_LOBBY_BUZZER, { roomCode, action }, (res: { ok: boolean; error?: string }) => {
-                  setHostError(res.ok ? '' : res.error ?? 'Could not update buzzer test');
-                });
-              }} />
-              <h2 className="text-xl font-bold text-jeopardy-gold">Players & teams</h2>
-              </div>
-            ) : gameState.finalJeopardy ? (
-              <HostFinalPanel roomCode={roomCode} gameState={gameState} board={board}
-                mediaControls={<BoardMediaControls board={board} gameState={gameState} roomCode={roomCode} />} />
-            ) : activeQ?.isDailyDouble && gameState.dailyDouble ? (
-              <DDHostPanel
-                roomCode={roomCode}
-                gameState={gameState}
-                activeQ={activeQ}
-                onAward={awardPoints}
-                onReveal={revealDD}
-                onShowAnswer={showAnswer}
-                onClose={closeQuestion}
-                category={getCatName(activeQ)}
-                mediaControls={<BoardMediaControls board={board} gameState={gameState} roomCode={roomCode} />}
-              />
-            ) : activeQ ? (
-              <ActiveQuestionPanel
-                category={getCatName(activeQ)}
-                statusContent={<>
-                  <QuestionCountdown gameState={gameState} />
-                  {(gameState.buzzerState === 'open' || hasPendingAnswer(gameState)) && <BuzzerStatus gameState={gameState} />}
-                </>}
-                mediaControls={<BoardMediaControls board={board} gameState={gameState} roomCode={roomCode} />}
-                activeQ={activeQ}
-                clueVisible={gameState.clueVisible}
-                readingClue={!!gameState.clueRecordingId}
-                onRevealClue={activeQ.isDailyDouble ? activateDD : revealClue}
-                responseVisible={gameState.responseVisible}
-                buzzerState={gameState.buzzerState}
-                buzzWinner={gameState.buzzedPlayerName ?? buzzWinner}
-                buzzWinnerId={gameState.buzzedPlayerId ?? buzzWinnerId}
-                players={gameState.players}
-                buzzLockouts={gameState.buzzLockouts}
-                buzzHistory={gameState.buzzHistory}
-                collectingBuzzes={!!gameState.buzzWindow}
-                buzzedPlayerId={gameState.buzzedPlayerId}
-                onShowAnswer={showAnswer}
-                onEnableBuzzer={enableBuzzer}
-                onLockBuzzer={lockBuzzer}
-                onResetBuzzer={resetBuzzer}
-                onAward={awardPoints}
-                onMarkWrong={markWrongAndReopen}
-                onClose={closeQuestion}
-              />
-            ) : (
-              <div className="space-y-4">
-                <section aria-label="Question actions">
-                  <h2 className="text-xs font-bold uppercase tracking-wider text-gray-400 mb-2">Question actions</h2>
-                  <div className="rounded-lg bg-gray-800 px-4 py-3 text-center text-gray-400">Select a card on the board</div>
-                </section>
-                <section aria-label="Question status" role="status" className="rounded-xl border border-gray-700 bg-gray-950/50 p-4">
-                  <h2 className="font-bold text-jeopardy-gold">Ready for a question</h2>
-                  <p className="text-sm text-gray-300 mt-1">Select a card to preview its clue and answer.</p>
-                </section>
-              </div>
-            )}
+      {finished ? (
+        <main className="flex-1 overflow-auto p-4 lg:p-8">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-xl font-bold text-jeopardy-gold">Game ended</h2>
+            <button className="btn-ghost" disabled={commandsDisabled} onClick={resumeGame}>Resume</button>
           </div>
-
-          {/* Tab bar */}
-          <div className="flex border-b border-gray-700 flex-shrink-0">
-            {(['players', 'log', 'stats'] as const).map(t => (
-              <button
-                key={t}
-                onClick={() => setTab(t)}
-                className={`flex-1 py-2 text-xs font-bold uppercase transition-colors
-                  ${tab === t ? 'text-jeopardy-gold border-b-2 border-jeopardy-gold bg-gray-800' : 'text-gray-500 hover:text-gray-300'}`}
-              >
-                {t === 'players' ? '👥 Players' : t === 'log' ? '📜 Log' : '📊 Stats'}
+          <Leaderboard gameState={gameState} />
+        </main>
+      ) : lobby ? (
+        <main className="mx-auto w-full max-w-2xl space-y-4 p-3 lg:p-5" aria-label="Lobby setup">
+          <section aria-label="Invite players" className="host-invite space-y-2 rounded-xl border border-slate-700 bg-slate-900 p-3">
+            <ShareLink label="Player buzzer link" url={buzzUrl} shareLabel="Share player link" />
+            <details className="host-disclosure">
+              <summary>Show player QR</summary>
+              <PlayerJoinCode roomCode={roomCode} baseUrl={gameState.settings.playerJoinBaseUrl} />
+              <a className="host-touch-link btn-ghost mt-3 text-sm" href={qrUrl} target="_blank" rel="noopener">Open projector QR</a>
+            </details>
+          </section>
+          <fieldset disabled={!ready} className="min-w-0 space-y-4">
+            <section aria-label="Player roster">
+              <h2 className="mb-2 text-lg font-bold text-white">Players <span className="text-slate-300">· {gameState.players.length} joined</span></h2>
+              {playersPanel}
+            </section>
+            <TeamsPanel gameState={gameState} roomCode={roomCode} />
+            <LobbyRulesScript initiallyOpen={false} />
+            <details className="host-disclosure">
+              <summary>Test setup</summary>
+              <div className="space-y-3">
+                <LobbySpeakerTest roomCode={roomCode} />
+                <LobbyBuzzerTest gameState={gameState} onAction={action => {
+                  emitWhileReady(SOCKET_EVENTS.HOST_LOBBY_BUZZER, { action }, (res: { ok: boolean; error?: string }) => {
+                    setHostError(res.ok ? '' : res.error ?? 'Could not update buzzer test');
+                  });
+                }} />
+              </div>
+            </details>
+            <details className="host-disclosure">
+              <summary>Player join URL settings</summary>
+              <PlayerJoinUrlSetting roomCode={roomCode} baseUrl={gameState.settings.playerJoinBaseUrl} />
+            </details>
+          </fieldset>
+        </main>
+      ) : (
+        <main className="host-main flex flex-1 flex-col lg:flex-row overflow-hidden">
+          <div hidden={!showingBoard} className="flex-1 min-w-0 overflow-auto p-3">
+            {roundAction && <div className="mb-3 flex flex-wrap items-center gap-3 rounded-lg bg-slate-800 p-3">
+              <p className="font-bold">{round.name || 'Round'} complete</p>
+              <button className="btn-primary" disabled={commandsDisabled} onClick={isLastRound ? startFinalJeopardy : nextRound}>
+                {isLastRound ? 'Start Final Jeopardy' : 'Next Round →'}
               </button>
-            ))}
+            </div>}
+            {mobile ? <CluePicker key={round.id} round={round} answered={answered} activeQuestionId={gameState.activeQuestionId}
+              disabled={commandsDisabled} onOpenQuestion={openQuestion} /> : <BoardGrid round={round} answered={answered}
+              activeQuestionId={gameState.activeQuestionId} onOpenQuestion={openQuestion} disabled={commandsDisabled} />}
           </div>
 
-          {/* Tab content */}
-          <div className="flex-1 overflow-y-auto p-4">
+          <div hidden={mobile && !showingClue && !showingPlayers} className="host-console w-full lg:w-1/3 shrink-0 min-w-0 bg-gray-900 lg:border-l border-gray-700">
+            <div hidden={mobile && !showingClue} className="host-console-panel p-4 border-b border-gray-700">
+              {mobile && canBrowse && <button className="px-3 text-left text-sm text-slate-200" onClick={() => setBrowsing(true)}>← Choose a different clue</button>}
+              <fieldset disabled={commandsDisabled} className="host-console-actions min-w-0">
+                {cluePanel ?? <p className="text-slate-300">Select a card to preview its clue and answer.</p>}
+              </fieldset>
+            </div>
 
-            {/* Players tab */}
-            {tab === 'players' && (
-              <>
-              {gameState.phase !== 'lobby' && <TeamsPanel gameState={gameState} roomCode={roomCode} />}
-              <PlayersTab
-                gameState={gameState}
-                roomCode={roomCode}
-                teamMode={gameState.mode === 'teams'}
-                membershipLocked={gameState.mode === 'teams' && gameState.phase !== 'lobby'}
-                players={gameState.players}
-                addPlayerName={addPlayerName}
-                onAddPlayerNameChange={setAddPlayerName}
-                onAddPlayer={addPlayer}
-                renamingPlayerId={renamingPlayerId}
-                renameValue={renameValue}
-                onRenameValueChange={setRenameValue}
-                renameError={renameError}
-                onStartRename={startRenamePlayer}
-                onCancelRename={cancelRenamePlayer}
-                onSaveRename={saveRenamePlayer}
-                onAdjustScore={adjustScore}
-                onRemovePlayer={removePlayer}
-              />
-              </>
-            )}
-
-            {/* Log tab */}
-            {tab === 'log' && (
-              <LogTab gameLog={gameLog} onClearLog={clearLog} />
-            )}
-
-            {/* Stats tab */}
-            {tab === 'stats' && (
-              <StatsTab
-                playerStats={playerStats}
-                answeredQuestionsCount={gameState.answeredQuestions.length}
-                gameLog={gameLog}
-              />
-            )}
+            <section hidden={mobile && !showingPlayers} aria-label="Game information" className="host-roster">
+              <div className="flex border-b border-gray-700">
+                {(['players', 'log', 'stats'] as const).map(item => (
+                  <button key={item} type="button" aria-pressed={tab === item} onClick={() => setTab(item)}
+                    className={`min-h-11 flex-1 px-2 text-sm font-bold capitalize ${tab === item ? 'text-jeopardy-gold border-b-2 border-jeopardy-gold bg-gray-800' : 'text-slate-300'}`}>
+                    {item}
+                  </button>
+                ))}
+              </div>
+              <div className="p-3">
+                {tab === 'players' && <fieldset disabled={commandsDisabled} className="min-w-0">
+                  <TeamsPanel gameState={gameState} roomCode={roomCode} />{playersPanel}
+                </fieldset>}
+                {tab === 'log' && <LogTab gameLog={gameLog} onClearLog={clearLog} />}
+                {tab === 'stats' && <StatsTab playerStats={playerStats} answeredQuestionsCount={gameState.answeredQuestions.length} gameLog={gameLog} />}
+              </div>
+            </section>
           </div>
-        </div>
-      </div>
+        </main>
       )}
     </div>
   );

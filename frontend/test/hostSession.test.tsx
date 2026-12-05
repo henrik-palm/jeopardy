@@ -7,6 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 import { JSDOM } from 'jsdom';
 import { SOCKET_EVENTS as E } from '../../backend/src/shared/socketEvents';
+import { hostStage } from '../../backend/src/shared/hostStage';
 import * as gm from '../../backend/src/socket/gameManager';
 
 test('host remembers its room across browser closures, reconnects, and clears it when closed', async () => {
@@ -21,13 +22,34 @@ test('host remembers its room across browser closures, reconnects, and clears it
   });
   const { createRoot } = await import('react-dom/client');
   const { MemoryRouter, Route, Routes } = await import('react-router-dom');
-  const handlers = new Map<string, (...args: any[]) => void>();
+  type Listener = (...args: any[]) => unknown;
+  const listeners = new Map<string, Set<Listener>>();
+  const handlers = { get: (event: string) => async (...args: any[]) => {
+    for (const listener of listeners.get(event) ?? []) await listener(...args);
+  } };
   const emitted: Array<{ event: string; payload: any }> = [];
+  const stages: string[] = [];
+  let confirmCommand = true;
+  let acknowledge: (() => void) | undefined;
   const socket = {
     connected: false,
-    on: (event: string, handler: (...args: any[]) => void) => handlers.set(event, handler),
-    off: (event: string) => handlers.delete(event),
+    on: (event: string, handler: Listener) => {
+      const current = listeners.get(event) ?? new Set();
+      current.add(handler);
+      listeners.set(event, current);
+    },
+    off: (event: string, handler?: Listener) => {
+      if (handler) listeners.get(event)?.delete(handler);
+      else listeners.delete(event);
+    },
     emit: (event: string, payload: unknown) => emitted.push({ event, payload }),
+    volatile: { timeout: () => ({ emit: (event: string, payload: any, ack: (...args: any[]) => void) => {
+      const { expectedHostStage, ...data } = payload;
+      stages.push(expectedHostStage);
+      emitted.push({ event, payload: data });
+      acknowledge = () => ack(null, { ok: true });
+      if (confirmCommand) acknowledge();
+    } }) },
   };
   (globalThis as any).__hostSocket = socket;
   globalThis.fetch = async () => new Response(JSON.stringify({
@@ -85,12 +107,25 @@ test('host remembers its room across browser closures, reconnects, and clears it
     gm.recordBuzz(state.roomCode, player.id, player.name, Date.now());
     await act(async () => handlers.get(E.GAME_STATE)!(structuredClone(state)));
     const beforeCorrect = emitted.length;
+    confirmCommand = false;
     await act(async () => document.body.dispatchEvent(new window.KeyboardEvent('keydown', { code: 'KeyY', key: 'y', bubbles: true })));
     assert.deepEqual(emitted.slice(beforeCorrect), [{ event: E.HOST_SCORE, payload: {
       roomCode: state.roomCode, playerId: player.id, delta: 200, outcome: 'correct', isDailyDouble: false,
     } }]);
+    assert.equal(stages.at(-1), hostStage(state));
+    await act(async () => document.body.dispatchEvent(new window.KeyboardEvent('keydown', { code: 'KeyY', key: 'y', bubbles: true })));
+    assert.equal(emitted.length, beforeCorrect + 1, 'a pending ruling blocks duplicate commands');
+    socket.connected = false;
+    await act(async () => handlers.get('disconnect')!());
+    assert.match(document.body.textContent!, /Disconnected/);
+    await act(async () => acknowledge?.());
+    confirmCommand = true;
+    socket.connected = true;
+    await act(async () => handlers.get('connect')!());
+    assert.match(document.body.textContent!, /Syncing game/);
     gm.recordOutcome(state.roomCode, player.id, 'correct');
-    await act(async () => handlers.get(E.GAME_STATE)!(structuredClone(state)));
+    await act(async () => handlers.get(E.HOST_CREATED)!({ roomCode: state.roomCode, state: structuredClone(state), resumed: true }));
+    assert.match(document.body.textContent!, /Connected/);
     assert.ok(document.body.textContent?.includes('Test clue'));
     assert.equal([...document.querySelectorAll('button')].some(b => b.textContent === '✓ Accept (Y)'), false);
     const close = [...document.querySelectorAll('button')].find(b => b.textContent?.startsWith('Close Question'))!;
@@ -148,6 +183,7 @@ test('host remembers its room across browser closures, reconnects, and clears it
     assert.equal(window.localStorage.getItem('jeopardy:host-room:board'), 'NEW12');
     await act(async () => handlers.get('connect')!());
     assert.equal(emitted.at(-1)!.payload.roomCode, 'NEW12');
+    await act(async () => handlers.get(E.HOST_CREATED)!({ roomCode: replacement.roomCode, state: replacement, resumed: true }));
     await act(async () => [...document.querySelectorAll('button')].find(b => b.textContent === 'Close Room')!.click());
     assert.equal(window.sessionStorage.getItem('jeopardy:host-room:board'), null);
     assert.equal(window.localStorage.getItem('jeopardy:host-room:board'), null);
