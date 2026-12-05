@@ -77,7 +77,15 @@ export async function createBoard(data: Partial<Board> & { categories?: any; poi
     updatedAt: now,
     finalJeopardy: data.finalJeopardy,
   };
-  await fs.writeFile(path.join(BOARDS_DIR, `${board.id}.json`), JSON.stringify(board, null, 2));
+  const filename = path.join(BOARDS_DIR, `${board.id}.json`);
+  const staged = `${filename}.tmp`;
+  try {
+    await fs.writeFile(staged, JSON.stringify(board, null, 2));
+    await fs.rename(staged, filename);
+  } catch (error) {
+    await fs.rm(staged, { force: true });
+    throw error;
+  }
   return board;
 }
 
