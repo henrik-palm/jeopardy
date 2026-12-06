@@ -4,8 +4,8 @@ on:
   workflow_dispatch:
     inputs:
       commit:
-        description: Full commit SHA from a successful master CI run
-        required: true
+        description: Full commit SHA (leave blank to deploy the selected branch's latest commit)
+        required: false
         type: string
 
 permissions: {}
@@ -30,16 +30,23 @@ jobs:
       - name: Resolve release image
         id: image
         env:
-          COMMIT: ${{ inputs.commit }}
+          REQUESTED_COMMIT: ${{ inputs.commit }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]]
-          manifest=$(docker buildx imagetools inspect "$IMAGE:$COMMIT" --format '{{json .Manifest}}')
+          commit=${REQUESTED_COMMIT:-$GITHUB_SHA}
+          if [[ ! "$commit" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Enter a full commit SHA or leave the field blank."
+            exit 1
+          fi
+          if ! manifest=$(docker buildx imagetools inspect "$IMAGE:$commit" --format '{{json .Manifest}}'); then
+            echo "::error::Could not resolve the image for $commit. Verify that CI published it, then retry."
+            exit 1
+          fi
           digest=$(jq -er '.digest' <<< "$manifest")
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
           gh attestation verify "oci://$IMAGE@$digest" --repo "$GITHUB_REPOSITORY" \
             --cert-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/ci.yml@refs/heads/master" \
-            --source-ref refs/heads/master --source-digest "$COMMIT" --deny-self-hosted-runners
+            --source-ref refs/heads/master --source-digest "$commit" --deny-self-hosted-runners
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
       - uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4
         with:
