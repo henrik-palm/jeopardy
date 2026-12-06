@@ -237,7 +237,12 @@ test('board lobby, host readiness and phones follow the explicit start transitio
     assert.equal(document.querySelector('[aria-label="Lobby setup"]'), null);
     const liveMenu = document.querySelector<HTMLDetailsElement>('.host-menu')!;
     liveMenu.open = true;
-    const liveToggle = liveMenu.querySelector<HTMLInputElement>('input[role="switch"]')!;
+    const playerToolsSummary = [...liveMenu.querySelectorAll('summary')].find(summary => summary.textContent === 'Player tools')!;
+    const playerTools = playerToolsSummary.closest('details')!;
+    assert.equal(playerTools.open, false);
+    await act(async () => playerToolsSummary.click());
+    assert.equal(playerTools.open, true);
+    const liveToggle = playerTools.querySelector<HTMLInputElement>('input[role="switch"]')!;
     const liveToggleLabel = liveToggle.closest('label')!;
     assert.equal(liveToggleLabel.textContent?.trim(), 'Show test buzzers');
     const testBuzzer = () => document.querySelector('[aria-label="Test buzzer for Alice"]');
@@ -250,7 +255,7 @@ test('board lobby, host readiness and phones follow the explicit start transitio
     assert.equal(testBuzzer(), null);
     assert.equal(liveMenu.querySelector('#live-player-name'), null, 'team membership is locked during play');
     await act(async () => handlers.get(E.GAME_STATE)!({ ...structuredClone(state), mode: 'individual' }));
-    const livePlayerName = liveMenu.querySelector<HTMLInputElement>('#live-player-name')!;
+    const livePlayerName = playerTools.querySelector<HTMLInputElement>('#live-player-name')!;
     assert.ok(livePlayerName);
     assert.equal(document.querySelector('[aria-label="Game information"] form'), null);
     assert.equal(control('Add player').disabled, true);
