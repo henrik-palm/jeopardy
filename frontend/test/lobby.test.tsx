@@ -182,18 +182,23 @@ test('board lobby, host readiness and phones follow the explicit start transitio
     await act(async () => control('Go to setup').click());
     assert.equal(document.activeElement, assignment);
     assert.doesNotMatch(document.body.textContent!, /Test category|Start Final Jeopardy|Next Round|Select a card/);
-    const mode = document.querySelector<HTMLSelectElement>('.host-lobby-setup select')!;
+    const mode = document.querySelector('fieldset[aria-labelledby="lobby-mode-title"]')!;
+    const teamsMode = mode.querySelector<HTMLInputElement>('input[value="teams"]')!;
+    const individualMode = mode.querySelector<HTMLInputElement>('input[value="individual"]')!;
+    assert.equal(teamsMode.checked, true);
     async function select(element: HTMLSelectElement, value: string) {
       await act(async () => {
         element.value = value;
         element.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
       });
     }
-    await select(mode, 'individual');
+    await act(async () => individualMode.click());
     assert.equal(state.mode, 'individual');
+    assert.equal(individualMode.checked, true);
     assert.equal(start().disabled, false);
     assert.equal(document.querySelector('[aria-label="Team for Bob"]'), null);
-    await select(mode, 'teams');
+    await act(async () => teamsMode.click());
+    assert.equal(state.mode, 'teams');
     const restoredAssignment = document.querySelector<HTMLSelectElement>('[aria-label="Team for Bob"]')!;
     await select(restoredAssignment, state.teams[0].id);
     assert.equal(state.players.find(player => player.id === bob.id)?.teamId, state.teams[0].id);
