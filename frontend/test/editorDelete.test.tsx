@@ -16,7 +16,16 @@ test('board owners can change sharing and delete the board with confirmation', a
   };
   let confirmed = false;
   let succeeds = false;
+  let sharingFails = false;
+  const sharingRequests: { shared: boolean }[] = [];
   let deletes = 0;
+  Object.assign(dom.window.HTMLDialogElement.prototype, {
+    showModal(this: HTMLDialogElement) { this.open = true; },
+    close(this: HTMLDialogElement) {
+      this.open = false;
+      this.dispatchEvent(new dom.window.Event('close'));
+    },
+  });
   t.mock.method(dom.window, 'confirm', (message: string) => {
     assert.match(message, /Game Night/);
     assert.match(message, /cannot be undone/);
@@ -25,7 +34,9 @@ test('board owners can change sharing and delete the board with confirmation', a
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     if (options?.method === 'PATCH') {
       assert.equal(url, '/api/boards/board-1/sharing');
-      return Response.json(JSON.parse(options.body as string));
+      const request = JSON.parse(options.body as string);
+      sharingRequests.push(request);
+      return sharingFails ? new Response(null, { status: 500 }) : Response.json(request);
     }
     assert.equal(url, '/api/boards/board-1');
     if (options?.method === 'DELETE') {
@@ -35,7 +46,8 @@ test('board owners can change sharing and delete the board with confirmation', a
     return new Response(JSON.stringify(board));
   });
   const root = createRoot(document.getElementById('root')!);
-  const deleteButton = () => [...document.querySelectorAll('button')].find(b => b.textContent === 'Delete board')!;
+  const button = (label: string) => [...document.querySelectorAll('button')].find(b => b.textContent?.trim() === label)!;
+  const deleteButton = () => button('Delete board');
   try {
     await act(async () => root.render(
       <MemoryRouter initialEntries={['/editor/board-1']}>
@@ -45,22 +57,50 @@ test('board owners can change sharing and delete the board with confirmation', a
         </Routes>
       </MemoryRouter>
     ));
-    const sharingButton = document.querySelector<HTMLButtonElement>('[aria-controls="board-sharing"]')!;
-    const sharingPanel = document.getElementById('board-sharing')!;
-    assert.equal(sharingButton.textContent?.trim(), 'Board sharing · Private');
-    assert.equal(sharingPanel.hidden, true);
-    await act(async () => sharingButton.click());
-    assert.equal(sharingButton.getAttribute('aria-expanded'), 'true');
-    assert.equal(sharingPanel.hidden, false);
-    const sharing = sharingPanel.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
-    assert.equal(sharing.checked, false);
-    await act(async () => sharing.click());
-    assert.equal(sharing.checked, true);
-    assert.equal(sharingButton.textContent?.trim(), 'Board sharing · Shared');
-    await act(async () => sharing.click());
-    assert.equal(sharing.checked, false);
-    await act(async () => sharingButton.click());
-    assert.equal(sharingPanel.hidden, true);
+    const actions = document.querySelector<HTMLElement>('summary[aria-label="Board actions"]')!;
+    const dialog = document.querySelector('dialog')!;
+    const [privateAccess, sharedAccess] = dialog.querySelectorAll<HTMLInputElement>('input[type="radio"]');
+    const visibility = () => document.querySelector('input[aria-label="Board name"] + p')?.textContent;
+    const notice = () => document.querySelector('[role="status"]')?.textContent;
+    async function openAccess() {
+      await act(async () => actions.click());
+      assert.equal(actions.closest('details')?.open, true);
+      await act(async () => button('Manage access').click());
+      assert.equal(dialog.open, true);
+      assert.equal(actions.closest('details')?.open, false);
+    }
+
+    assert.equal(visibility(), 'Private');
+    await openAccess();
+    assert.equal(privateAccess.checked, true);
+    assert.equal(button('Save access').disabled, true);
+    await act(async () => sharedAccess.click());
+    assert.equal(sharedAccess.checked, true);
+    assert.equal(visibility(), 'Private');
+    await act(async () => button('Cancel').click());
+    assert.equal(dialog.open, false);
+    assert.deepEqual(sharingRequests, []);
+    await openAccess();
+    assert.equal(privateAccess.checked, true);
+    await act(async () => sharedAccess.click());
+    sharingFails = true;
+    await act(async () => button('Save access').click());
+    assert.equal(dialog.open, true);
+    assert.equal(visibility(), 'Private');
+    assert.equal(sharedAccess.checked, true);
+    assert.match(dialog.querySelector('[role="alert"]')?.textContent ?? '', /Could not change board sharing/);
+    sharingFails = false;
+    await act(async () => button('Save access').click());
+    assert.equal(dialog.open, false);
+    assert.equal(visibility(), 'Shared with hosts');
+    assert.equal(notice(), 'Board shared with hosts');
+    await openAccess();
+    assert.equal(sharedAccess.checked, true);
+    await act(async () => privateAccess.click());
+    await act(async () => button('Save access').click());
+    assert.equal(visibility(), 'Private');
+    assert.equal(notice(), 'Board is now private');
+    assert.deepEqual(sharingRequests, [{ shared: true }, { shared: true }, { shared: false }]);
     await act(async () => deleteButton().click());
     assert.equal(deletes, 0);
     confirmed = true;
