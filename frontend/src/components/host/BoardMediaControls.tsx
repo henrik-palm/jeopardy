@@ -72,7 +72,7 @@ function MediaPlayerControls({ roomCode, mediaId, answering, type, url }: {
   const toggleLabel = isPlaying ? 'Pause' : 'Play';
   const skipClass = 'flex h-11 w-11 items-center justify-center rounded-full text-slate-400 transition hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-jeopardy-gold';
   return (
-    <section className="mb-4 overflow-hidden rounded-2xl border border-white/10 bg-gradient-to-br from-slate-800 to-gray-950 p-4 shadow-lg" aria-label="Board media controls">
+    <section className="mb-4 shrink-0 overflow-hidden rounded-2xl border border-white/10 bg-gradient-to-br from-slate-800 to-gray-950 p-4 shadow-lg" aria-label="Board media controls">
       <div className="mb-2 text-xs text-gray-400">Board playback · muted preview</div>
       <BoardMediaPreview type={type} url={url} status={status} />
       {status?.duration !== undefined && status.duration > 0 && <input type="range" min={0} max={status.duration}
