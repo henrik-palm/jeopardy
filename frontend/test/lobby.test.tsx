@@ -136,6 +136,9 @@ test('board lobby, host readiness and phones follow the explicit start transitio
     assert.ok(invite.querySelector('a[href$="/board/' + room + '"]'));
     assert.ok(invite.querySelector('[aria-label="Share join link"]'));
     assert.equal(tools.open, false);
+    const rules = tools.nextElementSibling as HTMLDetailsElement;
+    assert.equal(rules.querySelector('summary')?.textContent?.trim(), 'Read rules');
+    assert.equal(rules.open, false);
     assert.equal(control('Play theme').disabled, false, 'theme is available without an open clue');
     assert.ok(tools.contains(control('Play theme')));
     const gameMenu = document.querySelector<HTMLDetailsElement>('.host-menu')!;

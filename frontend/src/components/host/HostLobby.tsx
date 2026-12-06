@@ -145,9 +145,9 @@ export default function HostLobby({
                 </label>
               </LobbyBuzzerTest>
             </fieldset>
-            <LobbyRulesScript initiallyOpen={false} />
           </div>
         </details>
+        <LobbyRulesScript initiallyOpen={false} />
       </div>
     </main>
   );
