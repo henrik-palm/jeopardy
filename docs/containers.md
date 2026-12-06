@@ -88,7 +88,7 @@ Public media URLs are accessible without login; do not upload private material.
    docker compose -f docker-compose.traefik.yml logs -f app
    ```
 
-Traefik authenticates every request on the admin hostname, then injects
+For the browser editor and host routes, Traefik authenticates the request and injects
 `X-Jeopardy-Admin` with the server-side token. The public router always removes
 that header. The backend checks it together with the verified user ID for board reads/writes
 and for gaining host socket room membership. Each user sees their own boards and
@@ -103,6 +103,35 @@ existing host connections last until disconnected even if the SSO session expire
 The routing uses Traefik's [header middleware](https://doc.traefik.io/traefik/reference/routing-configuration/http/middlewares/headers/)
 and [forward authentication](https://doc.traefik.io/traefik/reference/routing-configuration/http/middlewares/forwardauth/).
 WebSocket upgrades and polling use the same protected or public router.
+
+## HTTP MCP admin endpoint
+
+HTTP MCP is enabled when `JEOPARDY_MCP_URL` is set. Configure your client with
+that exact URL and choose **Streamable HTTP**.
+
+- **Local standalone**. Set `JEOPARDY_MCP_URL=http://127.0.0.1:3001/mcp`
+  and set `HOST_PASSCODE` on the backend. Use `127.0.0.1` in the client URL
+  too. Set the client's `Authorization` header to `Bearer` followed by the
+  host passcode. With the Vite development server, port 3001 forwards `/mcp`
+  to the backend on port 3002. Set `JEOPARDY_MCP_URL` to the URL the client
+  actually uses. Use HTTPS for an endpoint reached over the network.
+- **Traefik SSO**. Set `JEOPARDY_MCP_URL=https://YOUR_ADMIN_HOST/mcp` and
+  `JEOPARDY_MCP_JWKS_URL` to the `jwks_uri` published by your `SSO_ISSUER`.
+  Configure that issuer to issue signed JWT access tokens with the exact MCP
+  URL as audience and the `jeopardy:mcp` scope (or your `JEOPARDY_MCP_SCOPE`).
+  Grant that scope only to users allowed to edit Jeopardy boards. Register the
+  MCP client and its callback with your issuer as needed. The endpoint publishes
+  OAuth resource metadata for clients that support discovery and maps the
+  verified token `sub` to the same board owner as the browser editor. The public
+  player hostname does not route MCP traffic.
+
+To enable file tools over HTTP, set `JEOPARDY_MCP_HTTP_FILE_DIR` to an absolute
+path on the backend, such as `/app/data/mcp-transfers`. Files are stored under
+per-host subdirectories of that path. The directory name is the SHA-256 hex
+digest of the host's owner ID (`local` in standalone mode or the JSON array
+`[issuer, subject]` in SSO mode). Place files there for upload or import and
+retrieve finished downloads or backups from there. Use the local `stdio`
+command when the tool should read and write files on the client's machine.
 
 ## Account ownership and legacy boards
 

@@ -119,6 +119,10 @@ npm run dev
 
 ## MCP board authoring
 
+Jeopardy supports a local `stdio` command and an optional Streamable HTTP
+endpoint. For clients that connect by URL, follow the
+[HTTP MCP setup](docs/containers.md#http-mcp-admin-endpoint).
+
 Run the Jeopardy backend, then build the local MCP server from the repository
 root.
 
