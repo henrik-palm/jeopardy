@@ -147,6 +147,22 @@ test('board lobby, host readiness and phones follow the explicit start transitio
     assert.equal(copyBoard.textContent, 'Copied');
     assert.ok(invite.querySelector('[aria-label="Share join link"]'));
     assert.equal(tools.open, false);
+    const addPlayerName = tools.querySelector<HTMLInputElement>('#lobby-player-name')!;
+    assert.ok(addPlayerName);
+    assert.equal(document.querySelector('[aria-labelledby="lobby-roster-title"] [aria-label="Add player"]'), null);
+    await act(async () => handlers.get(E.GAME_STATE)!({ ...structuredClone(state), players: [] }));
+    await act(async () => control('Go to setup').click());
+    assert.equal(tools.open, true);
+    assert.equal(document.activeElement, addPlayerName);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value')!.set!.call(addPlayerName, 'Walk-in');
+      addPlayerName.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    });
+    await act(async () => tools.querySelector<HTMLButtonElement>('[aria-label="Add player"]')!.click());
+    assert.equal(emitted.at(-1), E.HOST_ADD_PLAYER);
+    assert.equal(addPlayerName.value, '');
+    await broadcast();
+    tools.open = false;
     const rules = tools.nextElementSibling as HTMLDetailsElement;
     assert.equal(rules.querySelector('summary')?.textContent?.trim(), 'Read rules');
     assert.equal(rules.open, false);

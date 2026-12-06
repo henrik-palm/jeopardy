@@ -7,7 +7,7 @@ import LobbyBuzzerTest from '../shared/LobbyBuzzerTest';
 import LobbySpeakerTest from '../shared/LobbySpeakerTest';
 import PlayerJoinCode from '../shared/PlayerJoinCode';
 import LobbyRulesScript from './LobbyRulesScript';
-import PlayersTab from './PlayersTab';
+import PlayersTab, { AddPlayerControl } from './PlayersTab';
 import ShareLink from './ShareLink';
 import TeamsPanel from './TeamsPanel';
 
@@ -71,6 +71,8 @@ export default function HostLobby({
   function focusBlocker() {
     const control = blocker?.target && document.getElementById(blocker.target);
     if (!control) return;
+    const disclosure = control.closest('details');
+    if (disclosure) disclosure.open = true;
     control.scrollIntoView?.({ block: 'center' });
     control.focus({ preventScroll: true });
   }
@@ -148,6 +150,8 @@ export default function HostLobby({
           <summary className="font-bold">Host tools</summary>
           <div className="space-y-3">
             <fieldset disabled={!ready} className="min-w-0 space-y-3">
+              <AddPlayerControl id="lobby-player-name" addPlayerName={playersProps.addPlayerName}
+                onAddPlayerNameChange={playersProps.onAddPlayerNameChange} onAddPlayer={playersProps.onAddPlayer} />
               <button type="button" className="btn-ghost text-sm" onClick={onPlayTheme}>Play theme</button>
               <LobbySpeakerTest roomCode={roomCode} />
               <LobbyBuzzerTest gameState={gameState} onAction={onPractice}>
