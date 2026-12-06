@@ -133,7 +133,18 @@ test('board lobby, host readiness and phones follow the explicit start transitio
     const control = (text: string) => [...document.querySelectorAll('button')].find(button => button.textContent === text)!;
     const invite = document.querySelector('[aria-labelledby="lobby-invite-title"]')!;
     const tools = document.querySelector<HTMLDetailsElement>('.host-lobby-tools')!;
-    assert.ok(invite.querySelector('a[href$="/board/' + room + '"]'));
+    const boardLink = invite.querySelector<HTMLAnchorElement>('a[href$="/board/' + room + '"]')!;
+    assert.ok(boardLink);
+    let copiedUrl: string | undefined;
+    document.execCommand = command => {
+      assert.equal(command, 'copy');
+      copiedUrl = document.querySelector<HTMLTextAreaElement>('body > textarea')?.value;
+      return true;
+    };
+    const copyBoard = invite.querySelector<HTMLButtonElement>('[aria-label="Copy board view link"]')!;
+    await act(async () => copyBoard.click());
+    assert.equal(copiedUrl, boardLink.href);
+    assert.equal(copyBoard.textContent, 'Copied');
     assert.ok(invite.querySelector('[aria-label="Share join link"]'));
     assert.equal(tools.open, false);
     const rules = tools.nextElementSibling as HTMLDetailsElement;
