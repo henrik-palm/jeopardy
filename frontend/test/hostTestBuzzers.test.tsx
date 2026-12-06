@@ -43,7 +43,7 @@ test('host test buzzers are opt-in, send the selected identity, explain lockouts
     buzzerState: 'idle', buzzLockouts: {}, buzzHistory: [], buzzWindow: null, dailyDouble: null, finalJeopardy: null,
   } as unknown as GameState;
   const props = {
-    roomCode: 'ROOM', players: [player], addPlayerName: '', onAddPlayerNameChange: () => {}, onAddPlayer: () => {},
+    roomCode: 'ROOM', players: [player],
     renamingPlayerId: null, renameValue: '', onRenameValueChange: () => {}, renameError: '', onStartRename: () => {},
     onCancelRename: () => {}, onSaveRename: () => {}, onAdjustScore: () => {}, onRemovePlayer: () => {},
   };

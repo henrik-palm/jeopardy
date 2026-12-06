@@ -149,7 +149,7 @@ test('board lobby, host readiness and phones follow the explicit start transitio
     assert.equal(tools.open, false);
     const addPlayerName = tools.querySelector<HTMLInputElement>('#lobby-player-name')!;
     assert.ok(addPlayerName);
-    assert.equal(document.querySelector('[aria-labelledby="lobby-roster-title"] [aria-label="Add player"]'), null);
+    assert.equal(document.querySelector('[aria-labelledby="lobby-roster-title"] form'), null);
     await act(async () => handlers.get(E.GAME_STATE)!({ ...structuredClone(state), players: [] }));
     await act(async () => control('Go to setup').click());
     assert.equal(tools.open, true);
@@ -158,7 +158,7 @@ test('board lobby, host readiness and phones follow the explicit start transitio
       Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value')!.set!.call(addPlayerName, 'Walk-in');
       addPlayerName.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
     });
-    await act(async () => tools.querySelector<HTMLButtonElement>('[aria-label="Add player"]')!.click());
+    await act(async () => control('Add player').click());
     assert.equal(emitted.at(-1), E.HOST_ADD_PLAYER);
     assert.equal(addPlayerName.value, '');
     await broadcast();
@@ -248,6 +248,19 @@ test('board lobby, host readiness and phones follow the explicit start transitio
     assert.ok(testBuzzer()?.closest('[aria-label="Game information"]'));
     await act(async () => liveToggleLabel.click());
     assert.equal(testBuzzer(), null);
+    assert.equal(liveMenu.querySelector('#live-player-name'), null, 'team membership is locked during play');
+    await act(async () => handlers.get(E.GAME_STATE)!({ ...structuredClone(state), mode: 'individual' }));
+    const livePlayerName = liveMenu.querySelector<HTMLInputElement>('#live-player-name')!;
+    assert.ok(livePlayerName);
+    assert.equal(document.querySelector('[aria-label="Game information"] form'), null);
+    assert.equal(control('Add player').disabled, true);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value')!.set!.call(livePlayerName, 'Late arrival');
+      livePlayerName.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    });
+    await act(async () => control('Add player').click());
+    assert.equal(emitted.at(-1), E.HOST_ADD_PLAYER);
+    assert.equal(livePlayerName.value, '');
     await mount(`/board/${room}`, '/board/:roomCode', <BoardView />);
     await broadcast();
     assert.match(document.body.textContent!, /Test category/);

@@ -7,7 +7,8 @@ import LobbyBuzzerTest from '../shared/LobbyBuzzerTest';
 import LobbySpeakerTest from '../shared/LobbySpeakerTest';
 import PlayerJoinCode from '../shared/PlayerJoinCode';
 import LobbyRulesScript from './LobbyRulesScript';
-import PlayersTab, { AddPlayerControl } from './PlayersTab';
+import AddPlayerForm from './AddPlayerForm';
+import PlayersTab from './PlayersTab';
 import ShareLink from './ShareLink';
 import TeamsPanel from './TeamsPanel';
 
@@ -29,7 +30,7 @@ function getReadiness(state: GameState) {
 }
 
 export default function HostLobby({
-  gameState, roomCode, ready, boardUrl, buzzUrl, qrUrl, playersProps, onPractice, onPlayTheme,
+  gameState, roomCode, ready, boardUrl, buzzUrl, qrUrl, playersProps, addPlayerProps, onPractice, onPlayTheme,
 }: {
   gameState: GameState;
   roomCode: string;
@@ -38,6 +39,7 @@ export default function HostLobby({
   buzzUrl: string;
   qrUrl: string;
   playersProps: Omit<ComponentProps<typeof PlayersTab>, 'lobbyControls' | 'showTestBuzzers'>;
+  addPlayerProps: Omit<ComponentProps<typeof AddPlayerForm>, 'id'>;
   onPractice: (action: 'open' | 'reset') => void;
   onPlayTheme: () => void;
 }) {
@@ -149,8 +151,7 @@ export default function HostLobby({
           <summary className="font-bold">Host tools</summary>
           <div className="space-y-3">
             <fieldset disabled={!ready} className="min-w-0 space-y-3">
-              <AddPlayerControl id="lobby-player-name" addPlayerName={playersProps.addPlayerName}
-                onAddPlayerNameChange={playersProps.onAddPlayerNameChange} onAddPlayer={playersProps.onAddPlayer} />
+              <AddPlayerForm id="lobby-player-name" {...addPlayerProps} />
               <button type="button" className="btn-ghost text-sm" onClick={onPlayTheme}>Play theme</button>
               <LobbySpeakerTest roomCode={roomCode} />
               <LobbyBuzzerTest gameState={gameState} onAction={onPractice}>
