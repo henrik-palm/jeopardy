@@ -28,6 +28,7 @@ export default function PlayersTab({
   roomCode,
   teamMode = false,
   membershipLocked = false,
+  showTestBuzzers = false,
   lobbyControls,
   addPlayerName,
   onAddPlayerNameChange,
@@ -47,8 +48,8 @@ export default function PlayersTab({
   roomCode?: string;
   teamMode?: boolean;
   membershipLocked?: boolean;
+  showTestBuzzers?: boolean;
   lobbyControls?: {
-    showTestBuzzers: boolean;
     onAssignTeam: (playerId: string, teamId: string | null) => void;
   };
   renamingPlayerId: string | null;
@@ -61,8 +62,6 @@ export default function PlayersTab({
   onAdjustScore: (playerId: string, delta: number) => void;
   onRemovePlayer: (playerId: string) => void;
 } & AddPlayerProps) {
-  const [showLiveTestBuzzers, setShowLiveTestBuzzers] = useState(false);
-  const showTestBuzzers = lobbyControls?.showTestBuzzers ?? showLiveTestBuzzers;
   const [, tick] = useState(0);
   useEffect(() => {
     if (!showTestBuzzers) return;
@@ -75,13 +74,6 @@ export default function PlayersTab({
     <div className="space-y-3">
       {!lobbyControls && !membershipLocked && <AddPlayerControl addPlayerName={addPlayerName}
         onAddPlayerNameChange={onAddPlayerNameChange} onAddPlayer={onAddPlayer} />}
-      {!lobbyControls && gameState && roomCode && <div className="space-y-1">
-        <label className="flex items-center gap-2 text-sm text-gray-300">
-          <input type="checkbox" checked={showTestBuzzers} onChange={e => setShowLiveTestBuzzers(e.target.checked)} />
-          Show test buzzers
-        </label>
-        {showTestBuzzers && <p className="text-xs text-gray-400">{gameState.phase === 'lobby' ? 'Simulate phone presses for the lobby buzzer test.' : 'Simulate player buzzes here. Results affect normal game stats and scoring.'}</p>}
-      </div>}
       {players.length === 0 && (
         <p className="text-sm text-slate-300">{lobbyControls
           ? 'Share the join link or add a player in Host tools.'

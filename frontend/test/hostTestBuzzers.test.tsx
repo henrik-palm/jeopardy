@@ -47,13 +47,14 @@ test('host test buzzers are opt-in, send the selected identity, explain lockouts
     renamingPlayerId: null, renameValue: '', onRenameValueChange: () => {}, renameError: '', onStartRename: () => {},
     onCancelRename: () => {}, onSaveRename: () => {}, onAdjustScore: () => {}, onRemovePlayer: () => {},
   };
-  async function render(gameState: GameState) { await act(async () => root.render(<PlayersTab {...props} gameState={gameState} />)); }
+  async function render(gameState: GameState, showTestBuzzers = true) {
+    await act(async () => root.render(<PlayersTab {...props} gameState={gameState} showTestBuzzers={showTestBuzzers} />));
+  }
   const buzz = () => document.querySelector('[aria-label="Test buzzer for Alice"]') as HTMLButtonElement;
-  const toggle = () => document.querySelector('input[type="checkbox"]') as HTMLInputElement;
   try {
-    await render(state);
+    await render(state, false);
     assert.equal(buzz(), null);
-    await act(async () => toggle().click());
+    await render(state);
     assert.equal(buzz().disabled, true);
     assert.match(document.body.textContent!, /Open a clue/);
     const active = { ...state, activeQuestionId: 'q1' };
@@ -94,7 +95,7 @@ test('host test buzzers are opt-in, send the selected identity, explain lockouts
     await render({ ...open, phase: 'finished' });
     assert.equal(buzz().disabled, true);
     assert.match(document.body.textContent!, /Game finished/);
-    await act(async () => toggle().click());
+    await render(open, false);
     assert.equal(buzz(), null);
     assert.equal(cleared, true);
   } finally {
