@@ -541,7 +541,7 @@
     min-height: 2.75rem;
   }
   .host-screen input:not([type="checkbox"]):not([type="range"]), .host-screen select, .host-screen textarea { font-size: 1rem; }
-  .host-screen a.host-touch-link, .host-header summary { min-height: 2.75rem; display: inline-flex; align-items: center; }
+  .host-screen a.host-touch-link, .host-menu-content summary { min-height: 2.75rem; display: inline-flex; align-items: center; }
   .host-menu-content {
     position: absolute;
     z-index: 20;
