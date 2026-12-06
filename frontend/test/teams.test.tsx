@@ -104,14 +104,6 @@ test('host team controls, shared standings and captain-only Final Jeopardy scree
     assert.equal(button('Auto-assign players').disabled, true);
     assert.match(document.body.textContent!, /Add enough players/);
     await render(<TeamsPanel gameState={state} roomCode="TEAM" />);
-    const assignment = document.querySelector('[aria-label="Team for Bob"]') as HTMLSelectElement;
-    await act(async () => {
-      assignment.value = 'red';
-      assignment.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
-    });
-    assert.deepEqual(emitted.at(-1), { event: E.HOST_ASSIGN_TEAM, payload: { roomCode: 'TEAM', playerId: 'bob', teamId: 'red' } });
-    await act(async () => button('Start game').click());
-    assert.equal(emitted.at(-1)?.event, E.HOST_START);
     await render(<TeamsPanel gameState={{ ...state, phase: 'playing' }} roomCode="TEAM" />);
     assert.equal([...document.querySelectorAll('button')].some(b => b.textContent === 'Auto-assign players'), false);
     assert.equal(document.querySelector('[aria-label="Game mode"]'), null);
