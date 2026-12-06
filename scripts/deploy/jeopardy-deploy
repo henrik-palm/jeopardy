@@ -2,6 +2,7 @@
 """Root-owned entrypoint for the Jeopardy-only SSH deployment account."""
 
 import fcntl
+import gzip
 import json
 import os
 from pathlib import Path
@@ -11,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from urllib.request import urlopen
 
 CONFIG = Path("/etc/jeopardy")
 STATE = Path("/var/lib/jeopardy-deploy")
@@ -105,9 +107,29 @@ def rollback():
 
 
 def verify_release(image):
-    run("gh", "attestation", "verify", f"oci://{image}", "--bundle-from-oci", "--repo", REPOSITORY,
-        "--cert-identity", f"https://github.com/{REPOSITORY}/.github/workflows/ci.yml@refs/heads/master",
-        "--source-ref", "refs/heads/master", "--deny-self-hosted-runners")
+    digest = image.split("@")[1]
+    attestations = json.loads(run("curl", "--fail", "--silent", "--show-error", "--max-time", "15",
+        f"https://api.github.com/repos/{REPOSITORY}/attestations/{digest}?predicate_type=provenance",
+        capture=True))["attestations"]
+    if not attestations:
+        raise RuntimeError("The image has no published build provenance.")
+    with tempfile.NamedTemporaryFile(mode="w", dir=STATE, suffix=".jsonl") as bundles:
+        for attestation in attestations:
+            bundle = attestation.get("bundle")
+            if bundle is None:
+                url = attestation["bundle_url"]
+                if not url.startswith("https://"):
+                    raise ValueError("Attestation bundle URL must use HTTPS.")
+                with urlopen(url, timeout=15) as response:
+                    data = response.read(2_000_001)
+                if len(data) > 2_000_000:
+                    raise ValueError("Attestation bundle is too large.")
+                bundle = json.loads(gzip.decompress(data) if data.startswith(b"\x1f\x8b") else data)
+            bundles.write(json.dumps(bundle) + "\n")
+        bundles.flush()
+        run("gh", "attestation", "verify", f"oci://{image}", "--bundle", bundles.name, "--repo", REPOSITORY,
+            "--cert-identity", f"https://github.com/{REPOSITORY}/.github/workflows/ci.yml@refs/heads/master",
+            "--source-ref", "refs/heads/master", "--deny-self-hosted-runners")
 
 
 def deploy(digest):
