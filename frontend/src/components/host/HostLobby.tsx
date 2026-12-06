@@ -111,17 +111,15 @@ export default function HostLobby({
           <h2 id="lobby-mode-title" className="text-lg font-bold">Game mode</h2>
           <fieldset aria-labelledby="lobby-mode-title" disabled={!ready} className="grid min-w-0 grid-cols-2 gap-2">
             {[
-              { value: 'teams', label: 'Teams', description: 'Players share a team score.' },
-              { value: 'individual', label: 'Individual', description: 'Players keep their own scores.' },
-            ].map(({ value, label, description }) => (
+              { value: 'teams', label: 'Teams' },
+              { value: 'individual', label: 'Individual' },
+            ].map(({ value, label }) => (
               <label key={value} className="block min-w-0">
                 <input type="radio" name="lobby-game-mode" value={value} className="peer sr-only"
-                  aria-label={label} aria-describedby={`lobby-mode-${value}-description`}
                   checked={(gameState.mode ?? 'teams') === value}
                   onChange={() => updateSetup(E.HOST_SET_MODE, { mode: value })} />
-                <span className="flex h-full cursor-pointer flex-col gap-1 rounded-lg border border-slate-600 bg-slate-800 p-3 hover:border-slate-400 peer-checked:border-jeopardy-gold peer-checked:bg-jeopardy-gold/10 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-jeopardy-gold peer-disabled:cursor-default peer-disabled:opacity-60">
-                  <span className="font-bold">{label}</span>
-                  <span id={`lobby-mode-${value}-description`} className="text-sm text-slate-300">{description}</span>
+                <span className="flex min-h-11 cursor-pointer items-center justify-center rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm font-bold hover:border-slate-400 peer-checked:border-jeopardy-gold peer-checked:bg-jeopardy-gold/10 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-jeopardy-gold peer-disabled:cursor-default peer-disabled:opacity-60">
+                  {label}
                 </span>
               </label>
             ))}
