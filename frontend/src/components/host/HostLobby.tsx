@@ -82,7 +82,7 @@ export default function HostLobby({
           <h2 id="lobby-invite-title" className="text-lg font-bold">Invite players</h2>
           <p className="text-sm text-slate-300">Room code <strong className="ml-1 font-mono text-lg tracking-wider text-jeopardy-gold">{roomCode}</strong></p>
           <ShareLink label="Player buzzer link" url={buzzUrl} shareLabel="Share join link" />
-          <a className="host-touch-link btn-ghost justify-center text-sm" href={boardUrl} target="_blank" rel="noopener noreferrer">Open Board View</a>
+          <ShareLink label="Board View link" url={boardUrl} compactOpenLabel="Open Board View" />
           <details className="host-disclosure">
             <summary>Show player QR</summary>
             <PlayerJoinCode roomCode={roomCode} baseUrl={gameState.settings.playerJoinBaseUrl} compact />
