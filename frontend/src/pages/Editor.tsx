@@ -22,20 +22,6 @@ function newRound(categoryCount: number, pointValues: number[], name?: string): 
     pointValues,
   };
 }
-function duplicateRound(round: Round, doubleValues: boolean): Round {
-  const pointValues = doubleValues ? round.pointValues.map(v => v * 2) : [...round.pointValues];
-  return {
-    id: newId(),
-    name: round.name,
-    pointValues,
-    categories: round.categories.map(cat => ({
-      id: newId(),
-      name: cat.name,
-      questions: cat.questions.map((q, i) => ({ ...q, id: newId(), value: pointValues[i] ?? q.value })),
-    })),
-  };
-}
-
 export default function Editor() {
   const { boardId } = useParams<{ boardId: string }>();
   const navigate = useNavigate();
@@ -177,13 +163,6 @@ export default function Editor() {
     const rounds = [...board!.rounds, newRound(prev.categories.length, pointValues, name)];
     setBoard({ ...board!, rounds });
     setRoundIdx(rounds.length - 1);
-  }
-
-  function duplicateCurrentRound(doubleValues: boolean) {
-    const rounds = [...board!.rounds];
-    rounds.splice(roundIdx + 1, 0, duplicateRound(round, doubleValues));
-    setBoard({ ...board!, rounds });
-    setRoundIdx(roundIdx + 1);
   }
 
   function moveRound(dir: -1 | 1) {
@@ -349,8 +328,6 @@ export default function Editor() {
           />
           <button className="text-xs text-gray-400 hover:text-white px-2 py-1" onClick={() => moveRound(-1)} disabled={roundIdx === 0}>←</button>
           <button className="text-xs text-gray-400 hover:text-white px-2 py-1" onClick={() => moveRound(1)} disabled={roundIdx === board.rounds.length - 1}>→</button>
-          <button className="text-xs text-gray-400 hover:text-white px-2 py-1" onClick={() => duplicateCurrentRound(false)}>Duplicate</button>
-          <button className="text-xs text-gray-400 hover:text-white px-2 py-1" onClick={() => duplicateCurrentRound(true)}>Duplicate ×2</button>
           <button
             className="text-xs text-red-400 hover:text-red-200 px-2 py-1 disabled:opacity-30 disabled:cursor-not-allowed"
             onClick={removeRound}

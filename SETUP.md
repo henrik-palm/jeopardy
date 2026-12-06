@@ -183,7 +183,6 @@ A board isn't limited to one grid — the round tab bar above the point-values r
 | Control | What it does |
 |---|---|
 | **+ Add round** | Adds a blank round with the same category count as the last one and point values doubled (named "Double Jeopardy!" automatically for round 2). |
-| **Duplicate / Duplicate ×2** | Copies the current round's categories and clues into a new round, optionally doubling point values — handy for reusing a template or building Double Jeopardy from Jeopardy. |
 | **← / →** | Reorders rounds. |
 | **Remove round** | Deletes the current round (asks for confirmation; disabled when only one round remains). |
 | Round name field | Renames the currently-selected round (shown in the tab and to the host during the game). |
