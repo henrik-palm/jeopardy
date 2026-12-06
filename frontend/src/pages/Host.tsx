@@ -527,23 +527,30 @@ function HostSession({ boardId }: { boardId: string }) {
                 <ShareLink label="Player buzzer link" url={buzzUrl} open />
                 <ShareLink label="Projector QR code" url={qrUrl} open />
               </>}
-              {!lobby && !finished && !membershipLocked && <fieldset disabled={commandsDisabled} className="min-w-0 border-t border-slate-700 pt-3">
-                <AddPlayerForm id="live-player-name" {...addPlayerProps} />
-              </fieldset>}
-              {!lobby && !finished && <LobbyRulesScript initiallyOpen={false} />}
+              {!lobby && !finished && <>
+                <details className="host-disclosure">
+                  <summary className="w-full text-sm font-bold">Player tools</summary>
+                  <fieldset disabled={!ready} className="min-w-0 space-y-3">
+                    {!membershipLocked && <fieldset disabled={commandPending} className="min-w-0">
+                      <AddPlayerForm id="live-player-name" {...addPlayerProps} />
+                    </fieldset>}
+                    <div>
+                      <label className="flex min-h-12 cursor-pointer touch-manipulation items-center justify-between gap-3 rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm font-bold has-[:disabled]:cursor-default has-[:disabled]:opacity-60 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-jeopardy-gold">
+                        <span>Show test buzzers</span>
+                        <input type="checkbox" role="switch" className="peer sr-only" checked={showTestBuzzers}
+                          onChange={event => setShowTestBuzzers(event.target.checked)}
+                          aria-describedby={showTestBuzzers ? 'live-test-buzzers-help' : undefined} />
+                        <span aria-hidden="true" className="relative h-6 w-11 shrink-0 rounded-full bg-slate-600 after:absolute after:left-1 after:top-1 after:size-4 after:rounded-full after:bg-white after:content-[''] peer-checked:bg-jeopardy-gold peer-checked:after:translate-x-5 peer-checked:after:bg-jeopardy-dark" />
+                      </label>
+                      {showTestBuzzers && <p id="live-test-buzzers-help" className="mt-1 text-xs text-gray-400">
+                        Simulated buzzes affect game stats and scoring.
+                      </p>}
+                    </div>
+                  </fieldset>
+                </details>
+                <LobbyRulesScript initiallyOpen={false} />
+              </>}
               <fieldset disabled={!ready} className="min-w-0 space-y-2 border-t border-slate-700 pt-3">
-                {!lobby && !finished && <div>
-                  <label className="flex min-h-12 cursor-pointer touch-manipulation items-center justify-between gap-3 rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm font-bold has-[:disabled]:cursor-default has-[:disabled]:opacity-60 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-jeopardy-gold">
-                    <span>Show test buzzers</span>
-                    <input type="checkbox" role="switch" className="peer sr-only" checked={showTestBuzzers}
-                      onChange={event => setShowTestBuzzers(event.target.checked)}
-                      aria-describedby={showTestBuzzers ? 'live-test-buzzers-help' : undefined} />
-                    <span aria-hidden="true" className="relative h-6 w-11 shrink-0 rounded-full bg-slate-600 after:absolute after:left-1 after:top-1 after:size-4 after:rounded-full after:bg-white after:content-[''] peer-checked:bg-jeopardy-gold peer-checked:after:translate-x-5 peer-checked:after:bg-jeopardy-dark" />
-                  </label>
-                  {showTestBuzzers && <p id="live-test-buzzers-help" className="mt-1 text-xs text-gray-400">
-                    Simulated buzzes affect game stats and scoring.
-                  </p>}
-                </div>}
                 <label className="flex items-center justify-between gap-2 text-sm">
                   Early-buzz lockout
                   <select className="input-field w-auto text-sm" value={gameState.settings.lockoutMs} onChange={event => setLockout(Number(event.target.value))}>
