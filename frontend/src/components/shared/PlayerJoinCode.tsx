@@ -11,7 +11,6 @@ export default function PlayerJoinCode({ roomCode, baseUrl, compact = false }: {
     <QRCodeSVG value={playerUrl} size={640} level="M" marginSize={4}
       title={`Scan to join room ${roomCode}`}
       className={`h-auto max-w-full flex-shrink-0 ${compact ? 'w-40' : 'w-[min(36vh,400px)]'}`} />
-    {!compact && <p className="text-lg text-gray-300">Connect to the same Wi-Fi, then scan with your phone camera.</p>}
     <p className="text-sm md:text-base break-all text-gray-300">{playerUrl}</p>
   </section>;
 }
