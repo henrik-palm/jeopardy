@@ -7,7 +7,6 @@ import LobbyBuzzerTest from '../shared/LobbyBuzzerTest';
 import LobbySpeakerTest from '../shared/LobbySpeakerTest';
 import PlayerJoinCode from '../shared/PlayerJoinCode';
 import LobbyRulesScript from './LobbyRulesScript';
-import PlayerJoinUrlSetting from './PlayerJoinUrlSetting';
 import PlayersTab from './PlayersTab';
 import ShareLink from './ShareLink';
 import TeamsPanel from './TeamsPanel';
@@ -145,13 +144,8 @@ export default function HostLobby({
                   Show test buzzers in the roster
                 </label>
               </LobbyBuzzerTest>
-              <details className="host-disclosure">
-                <summary>Player join URL settings</summary>
-                <PlayerJoinUrlSetting roomCode={roomCode} baseUrl={gameState.settings.playerJoinBaseUrl} />
-              </details>
             </fieldset>
             <LobbyRulesScript initiallyOpen={false} />
-            <ShareLink label="Projector board link" url={boardUrl} />
           </div>
         </details>
       </div>
