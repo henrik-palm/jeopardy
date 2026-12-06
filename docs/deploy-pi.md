@@ -13,11 +13,10 @@ full commit SHA and sends the verified digest to the Pi.
 2. Make the Jeopardy GHCR package public after its first successful publication
    so the Pi can pull and verify it without a registry credential.
 3. Create a GitHub **production** environment that allows deployments only
-   from the master branch. Set the environment variables
-   **JEOPARDY_DEPLOY_HOST**, **TAILSCALE_CLIENT_ID**, and **TAILSCALE_AUDIENCE**.
-   Add the environment secrets **JEOPARDY_SSH_KEY** and
-   **JEOPARDY_SSH_KNOWN_HOSTS**. Verify the Pi's SSH host key through a trusted
-   administrator session before storing it.
+   from the master branch. Set **JEOPARDY_DEPLOY_HOST**, **TAILSCALE_CLIENT_ID**,
+   **TAILSCALE_AUDIENCE**, **JEOPARDY_SSH_KEY**, and **JEOPARDY_SSH_KNOWN_HOSTS**
+   as environment secrets so GitHub masks their values in logs. Verify the
+   Pi's SSH host key through a trusted administrator session before storing it.
 4. Configure Tailscale workload identity federation with a subject scoped to
    the production environment of henrik-palm/jeopardy and the
    **tag:jeopardy-deploy** tag. Give the tag access only to TCP port 22 on the

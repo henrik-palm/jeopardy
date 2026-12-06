@@ -43,13 +43,13 @@ jobs:
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
       - uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4
         with:
-          oauth-client-id: ${{ vars.TAILSCALE_CLIENT_ID }}
-          audience: ${{ vars.TAILSCALE_AUDIENCE }}
+          oauth-client-id: ${{ secrets.TAILSCALE_CLIENT_ID }}
+          audience: ${{ secrets.TAILSCALE_AUDIENCE }}
           tags: tag:jeopardy-deploy
       - name: Deploy on Pi
         env:
           DIGEST: ${{ steps.image.outputs.digest }}
-          DEPLOY_HOST: ${{ vars.JEOPARDY_DEPLOY_HOST }}
+          DEPLOY_HOST: ${{ secrets.JEOPARDY_DEPLOY_HOST }}
           KNOWN_HOSTS: ${{ secrets.JEOPARDY_SSH_KNOWN_HOSTS }}
           SSH_KEY: ${{ secrets.JEOPARDY_SSH_KEY }}
         run: |
