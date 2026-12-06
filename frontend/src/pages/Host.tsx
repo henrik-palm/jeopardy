@@ -504,8 +504,11 @@ function HostSession({ boardId }: { boardId: string }) {
             onClick={() => socket.connected ? reconnectRoom.current?.() : socket.connect()}>Reconnect</button>}
           {mobile && (showingPlayers || (active && browsing)) && <button className="btn-ghost px-2 text-sm"
             onClick={() => { setShowingPlayers(false); setBrowsing(false); }}>{active ? 'Back to clue' : 'Back to board'}</button>}
-          <details ref={gameMenu} className="host-menu">
-            <summary className="rounded border border-slate-600 px-2 py-1 text-sm font-bold">Game menu</summary>
+          <details ref={gameMenu} className="host-menu group">
+            <summary className="inline-flex min-h-12 list-none touch-manipulation items-center gap-2.5 whitespace-nowrap rounded-lg border border-slate-500 bg-slate-800 px-3 text-sm font-bold hover:bg-slate-700 group-open:border-jeopardy-gold [&::-webkit-details-marker]:hidden">
+              Game menu
+              <span aria-hidden="true" className="size-2 rotate-45 border-b-2 border-r-2 border-current group-open:-rotate-[135deg]" />
+            </summary>
             <div className="host-menu-content absolute right-0 top-full z-20 mt-1 w-80 max-w-[calc(100vw-1.5rem)] space-y-3 rounded-lg border border-slate-600 p-3 shadow-xl">
               {!lobby && !finished && mobile && !showingPlayers && <button className="btn-ghost w-full text-sm" onClick={() => {
                 gameMenu.current?.removeAttribute('open');
