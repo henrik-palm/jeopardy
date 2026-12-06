@@ -13,15 +13,15 @@ import { CONTENT_TYPE_BY_EXT, MAX_MEDIA_BYTES } from '../mediaTypes.js';
 import type { Board } from '../types.js';
 import { LOCAL_OWNER } from '../middleware/adminAuth.js';
 import { createBoard } from './boardStorage.js';
+import { MAX_BOARD_JSON_BYTES, MAX_BACKUP_CONTENT_BYTES } from '../shared/limits.js';
+
+export { MAX_BACKUP_BYTES } from '../shared/limits.js';
 
 const DATA_DIR = process.env.DATA_DIR ?? './data';
 const MEDIA_DIR = path.join(DATA_DIR, 'media');
 const MANIFEST = 'board.json';
 const VERSION = 1;
-const MAX_MANIFEST_BYTES = 10 * 1024 * 1024;
-const MAX_CONTENT_BYTES = 2 * 1024 ** 3;
 const MAX_ENTRIES = 10_000;
-export const MAX_BACKUP_BYTES = MAX_CONTENT_BYTES + 16 * 1024 * 1024;
 
 export class BoardBackupError extends Error {}
 
@@ -45,7 +45,7 @@ function mediaReferences(board: Board) {
 }
 
 function checkSize(entries: number, bytes: number) {
-  if (entries > MAX_ENTRIES || bytes > MAX_CONTENT_BYTES) {
+  if (entries > MAX_ENTRIES || bytes > MAX_BACKUP_CONTENT_BYTES) {
     throw new BoardBackupError('The board backup exceeds the 2 GiB or 10,000 file limit.');
   }
 }
@@ -54,7 +54,7 @@ export async function exportBoardBackup(board: Board) {
   validateBoard(board);
   const { ownerId: _ownerId, shared: _shared, ...portableBoard } = board;
   const manifest = Buffer.from(JSON.stringify({ version: VERSION, board: portableBoard }, null, 2));
-  if (manifest.length > MAX_MANIFEST_BYTES) throw new BoardBackupError('The board JSON exceeds 10 MiB.');
+  if (manifest.length > MAX_BOARD_JSON_BYTES) throw new BoardBackupError('The board JSON exceeds 10 MiB.');
 
   const filenames = new Set(mediaReferences(board).map(reference => reference.filename));
   const files = [];
@@ -132,7 +132,7 @@ async function readArchive(zip: ZipFile) {
   for await (const entry of zip.eachEntry()) {
     bytes += entry.uncompressedSize;
     checkSize(++entries, bytes);
-    if (entry.fileName === MANIFEST && !manifest && entry.uncompressedSize <= MAX_MANIFEST_BYTES) {
+    if (entry.fileName === MANIFEST && !manifest && entry.uncompressedSize <= MAX_BOARD_JSON_BYTES) {
       manifest = entry;
     } else if (entry.fileName.startsWith('media/') && entry.uncompressedSize <= MAX_MEDIA_BYTES) {
       const filename = mediaFilename(`/${entry.fileName}`);

@@ -119,8 +119,8 @@ npm run dev
 
 ## MCP board authoring
 
-Run the standalone Jeopardy backend, then build the local MCP server from the
-repository root.
+Run the Jeopardy backend, then build the local MCP server from the repository
+root.
 
 ```bash
 npm ci --prefix backend
@@ -131,22 +131,44 @@ Configure your MCP client to launch `node` over `stdio` with the absolute path
 to `backend/dist/mcp/index.js` as its argument. The server calls the existing
 board API and defaults to `http://127.0.0.1:3001`. Set `JEOPARDY_BACKEND_URL`
 in the MCP process environment if your backend uses a different origin, such as
-`http://127.0.0.1:3002` in development. If the backend requires a host passcode,
-provide the same `HOST_PASSCODE` to the MCP process through your client's
-secret or environment configuration. This entry point supports standalone
-authentication and connects over `stdio`.
+`http://127.0.0.1:3002` in development.
+
+- **Standalone** uses the backend's `HOST_PASSCODE` if configured.
+- **Traefik SSO** uses the protected HTTPS admin origin and a valid signed-in
+  session. Provide its `Cookie` header value as `JEOPARDY_SSO_COOKIE` through
+  your client's secret or environment configuration. Refresh it when the
+  session expires. Sharing requires the board owner's SSO session.
+- **File transfers** use `JEOPARDY_MCP_FILE_DIR`, an existing local directory
+  dedicated to MCP uploads, imports, and exports. File tools take a filename
+  within that directory. Use a new filename when exporting a backup.
 
 - `list_boards` lists board summaries.
 - `get_board` returns rounds, question IDs, clues, correct responses, and `updatedAt`.
-- `create_board` creates an empty board or seeds rounds with categories and clues.
-  Each category supplies one question per `pointValues` entry, in the same order.
-- `update_clue` edits a regular clue's text, correct response, or Daily Double
-  flag. Pass the `updatedAt` returned by `get_board`. If the version is stale,
-  reload the board and review the current clue before editing again.
+- `create_board` creates an empty board or seeds rounds, categories, questions,
+  and Final Jeopardy, including media references.
+- `update_board` changes the name, replaces the rounds, or sets or removes
+  Final Jeopardy. To edit the grid, start with the rounds from `get_board` and
+  keep IDs for existing items. New items can omit IDs. A question with no
+  explicit value uses the point value at the same position in the round.
+  Send `finalJeopardy: null` to remove Final Jeopardy.
+- `update_clue` edits a regular clue's text, correct response, Daily Double
+  flag, recording, and clue or answer media. Pass `null` to clear a media
+  field. To detach an attachment with both a URL and type, clear both fields.
+- `upload_media` returns the filename, URL, and type to use in a board edit.
+  `download_media` saves one uploaded attachment from its server filename or
+  `/media/` path. Pass `filename` to give the local copy a new name.
+  `delete_media` permanently deletes an owned upload by filename. Clear board
+  references separately.
+- `import_board` creates a board from a backup ZIP or legacy board JSON.
+  `export_board` saves a backup ZIP with the board and its uploaded media.
+- `set_board_sharing` changes whether other signed-in hosts can access a
+  board. `delete_board` permanently deletes a board you own.
+
+Both content update tools use `updatedAt` from `get_board`. If someone saves a
+newer version, reload and review the board before retrying the edit.
 
 To inspect or call the tools interactively, launch [MCP Inspector](https://modelcontextprotocol.io/docs/tools/inspector)
-and set `JEOPARDY_BACKEND_URL` and `HOST_PASSCODE` under **Environment Variables**
-in its connection settings as needed.
+and set the relevant environment variables in its connection settings.
 
 ```bash
 npx @modelcontextprotocol/inspector node "$PWD/backend/dist/mcp/index.js"

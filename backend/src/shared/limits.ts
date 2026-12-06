@@ -9,3 +9,7 @@ export const LIMITS = {
   // Max characters kept for a Final Jeopardy wager answer / in-progress draft.
   ANSWER_MAX: 200,
 } as const;
+
+export const MAX_BOARD_JSON_BYTES = 10 * 1024 * 1024;
+export const MAX_BACKUP_CONTENT_BYTES = 2 * 1024 ** 3;
+export const MAX_BACKUP_BYTES = MAX_BACKUP_CONTENT_BYTES + 16 * 1024 * 1024;
