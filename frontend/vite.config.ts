@@ -24,6 +24,8 @@ export default defineConfig({
     proxy: {
       '/api': 'http://127.0.0.1:3002',
       '/media': 'http://127.0.0.1:3002',
+      '/mcp': 'http://127.0.0.1:3002',
+      '/.well-known/oauth-protected-resource/mcp': 'http://127.0.0.1:3002',
       '/socket.io': { target: 'http://127.0.0.1:3002', ws: true },
     },
   },

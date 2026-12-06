@@ -11,6 +11,8 @@ services:
       DATA_DIR: /app/data
       HOST_PASSCODE: ${HOST_PASSCODE:?Set HOST_PASSCODE in .env}
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
+      JEOPARDY_MCP_URL: ${JEOPARDY_MCP_URL:-}
+      JEOPARDY_MCP_HTTP_FILE_DIR: ${JEOPARDY_MCP_HTTP_FILE_DIR:-}
     init: true
     restart: unless-stopped
     healthcheck:

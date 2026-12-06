@@ -11,6 +11,10 @@ services:
       SSO_ISSUER: ${SSO_ISSUER:?Set SSO_ISSUER to the OIDC issuer URL}
       PROXY_AUTH_TOKEN: ${PROXY_AUTH_TOKEN:?Set a random PROXY_AUTH_TOKEN in .env}
       PUBLIC_BASE_URL: https://${PLAYER_HOST:?Set PLAYER_HOST in .env}
+      JEOPARDY_MCP_URL: ${JEOPARDY_MCP_URL:-}
+      JEOPARDY_MCP_HTTP_FILE_DIR: ${JEOPARDY_MCP_HTTP_FILE_DIR:-}
+      JEOPARDY_MCP_JWKS_URL: ${JEOPARDY_MCP_JWKS_URL:-}
+      JEOPARDY_MCP_SCOPE: ${JEOPARDY_MCP_SCOPE:-jeopardy:mcp}
     init: true
     restart: unless-stopped
     healthcheck:
@@ -47,6 +51,15 @@ services:
       traefik.http.routers.jeopardy-oauth.tls.certresolver: ${TRAEFIK_CERT_RESOLVER:-myresolver}
       traefik.http.routers.jeopardy-oauth.priority: "100"
       traefik.http.routers.jeopardy-oauth.service: ${OAUTH_SERVICE:-forward-auth@docker}
+
+      # Only these two admin paths use the backend's MCP bearer authentication.
+      traefik.http.routers.jeopardy-mcp.rule: Host(`${ADMIN_HOST}`) && (Path(`/mcp`) || Path(`/.well-known/oauth-protected-resource/mcp`))
+      traefik.http.routers.jeopardy-mcp.entrypoints: ${TRAEFIK_ENTRYPOINT:-websecure}
+      traefik.http.routers.jeopardy-mcp.tls: "true"
+      traefik.http.routers.jeopardy-mcp.tls.certresolver: ${TRAEFIK_CERT_RESOLVER:-myresolver}
+      traefik.http.routers.jeopardy-mcp.priority: "100"
+      traefik.http.routers.jeopardy-mcp.service: jeopardy
+      traefik.http.routers.jeopardy-mcp.middlewares: jeopardy-public-headers
 
       # Public host exposes only player pages and their supporting resources.
       traefik.http.routers.jeopardy-players.rule: Host(`${PLAYER_HOST}`) && (PathPrefix(`/buzz/`) || PathPrefix(`/qr/`) || PathPrefix(`/assets/`) || PathPrefix(`/media/`) || PathPrefix(`/audio/`) || PathPrefix(`/socket.io/`) || Path(`/api/health`))

@@ -13,6 +13,7 @@ import boardsRouter from './routes/boards.js';
 import mediaRouter from './routes/media.js';
 import { registerSocketHandlers } from './socket/socketHandler.js';
 import { CONTENT_TYPE_BY_EXT } from './mediaTypes.js';
+import { httpMcpRouter } from './mcp/http.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT ?? 3001);
@@ -35,6 +36,11 @@ const io = new Server(httpServer, {
   },
 });
 
+app.use(httpMcpRouter(() => {
+  const address = httpServer.address();
+  if (!address || typeof address === 'string') throw new Error('Jeopardy is not listening on a TCP port.');
+  return `http://127.0.0.1:${address.port}`;
+}));
 app.use(cors());
 app.use(express.json({ limit: '10mb' }));
 

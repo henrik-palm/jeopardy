@@ -12,10 +12,11 @@ export const localFilename = z.string().min(1).refine(name =>
 
 export type RequestOptions = RequestInit & { duplex?: 'half'; timeoutMs?: number };
 
-export function boardFiles(directory: string | undefined) {
+export function boardFiles(directory: string | (() => Promise<string>) | undefined) {
   async function resolve(name: string) {
     if (!directory) throw new Error('Set JEOPARDY_MCP_FILE_DIR to use local files.');
-    return path.join(await realpath(directory), localFilename.parse(name));
+    const root = typeof directory === 'string' ? directory : await directory();
+    return path.join(await realpath(root), localFilename.parse(name));
   }
 
   async function withInput<T>(name: string, limit: number, use: (file: FileHandle, size: number) => Promise<T>) {
