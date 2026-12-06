@@ -27,16 +27,14 @@ export default function PlayerJoinUrlSetting({ roomCode, baseUrl = '' }: { roomC
       });
   }
 
-  return <form onSubmit={save} className="rounded-xl bg-gray-900 border border-gray-700 p-4 space-y-3">
-    <label htmlFor="player-join-base-url" className="block font-bold text-jeopardy-gold">Player join base URL</label>
+  return <form onSubmit={save} className="space-y-3">
+    <label htmlFor="player-join-base-url" className="sr-only">Player join base URL</label>
     <p id="player-join-base-help" className="text-sm text-gray-300">Use the server’s local IP or hostname that players can reach, including the port if needed. Leave blank to use the current browser address.</p>
-    <div className="flex gap-2 flex-wrap">
-      <input id="player-join-base-url" type="text" value={draft} placeholder={window.location.origin}
-        aria-describedby="player-join-base-help" aria-invalid={!!error}
-        className="flex-1 min-w-0 bg-gray-800 rounded px-3 py-2 text-white"
-        onChange={event => { setDraft(event.target.value); setError(''); }} />
-      <button type="submit" disabled={saving} className="btn-ghost">{saving ? 'Saving…' : 'Save join URL'}</button>
-    </div>
+    <input id="player-join-base-url" type="text" value={draft} placeholder={window.location.origin}
+      aria-describedby="player-join-base-help" aria-invalid={!!error}
+      className="block min-h-11 w-full rounded bg-gray-800 px-3 py-2 text-base text-white"
+      onChange={event => { setDraft(event.target.value); setError(''); }} />
+    <button type="submit" disabled={saving} className="btn-ghost">{saving ? 'Saving…' : 'Save join URL'}</button>
     {error && <p role="alert" className="text-red-300 text-sm">{error}</p>}
     <p className="text-sm text-gray-300 break-all">Current player URL: {playerJoinUrl(roomCode, baseUrl || window.location.origin)}</p>
   </form>;

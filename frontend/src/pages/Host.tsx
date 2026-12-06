@@ -5,6 +5,7 @@ import BoardMediaControls from '../components/host/BoardMediaControls';
 import HostLobby from '../components/host/HostLobby';
 import TeamsPanel from '../components/host/TeamsPanel';
 import LobbyRulesScript from '../components/host/LobbyRulesScript';
+import PlayerJoinUrlSetting from '../components/host/PlayerJoinUrlSetting';
 import { getCompetitor, playerLabel } from '@shared/competitors';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
@@ -531,6 +532,10 @@ function HostSession({ boardId }: { boardId: string }) {
                 <AnswerTimeSetting seconds={gameState.settings.answerTimeS ?? 10} onChange={seconds => emitWhileReady(SOCKET_EVENTS.HOST_SET_ANSWER_TIME, { seconds })} />
                 <AnswerTimeSetting label="Daily Double time" max={300} seconds={gameState.settings.dailyDoubleTimeS ?? 15}
                   onChange={seconds => emitWhileReady(SOCKET_EVENTS.HOST_SET_DD_TIME, { seconds })} />
+                {lobby && <details className="host-disclosure text-sm">
+                  <summary>Player join URL settings</summary>
+                  <PlayerJoinUrlSetting roomCode={roomCode} baseUrl={gameState.settings.playerJoinBaseUrl} />
+                </details>}
               </fieldset>
               {canAdvance && !roundAction && (!isLastRound || showFinal) && <div className="flex flex-wrap gap-2 border-t border-slate-700 pt-3">
                 {!isLastRound && <button className="btn-ghost text-sm" disabled={commandsDisabled} onClick={nextRound}>Next Round →</button>}

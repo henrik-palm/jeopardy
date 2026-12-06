@@ -138,7 +138,13 @@ test('board lobby, host readiness and phones follow the explicit start transitio
     assert.equal(tools.open, false);
     assert.equal(control('Play theme').disabled, false, 'theme is available without an open clue');
     assert.ok(tools.contains(control('Play theme')));
-    const joinBase = document.querySelector<HTMLInputElement>('#player-join-base-url')!;
+    const gameMenu = document.querySelector<HTMLDetailsElement>('.host-menu')!;
+    assert.equal(gameMenu.querySelector('summary')?.textContent, 'Game menu');
+    assert.equal(tools.querySelector('#player-join-base-url'), null);
+    const joinBase = gameMenu.querySelector<HTMLInputElement>('#player-join-base-url')!;
+    assert.ok(joinBase);
+    gameMenu.open = true;
+    joinBase.closest('details')!.open = true;
     await act(async () => {
       Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value')!.set!.call(joinBase, '192.168.1.42:5173');
       joinBase.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
