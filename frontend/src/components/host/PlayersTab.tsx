@@ -4,24 +4,6 @@ import type { GameState, Player } from '@shared/types';
 import { LIMITS } from '@shared/limits';
 import { formatScore } from '../../utils/format';
 
-type AddPlayerProps = {
-  addPlayerName: string;
-  onAddPlayerNameChange: (value: string) => void;
-  onAddPlayer: () => void;
-};
-
-export function AddPlayerControl({ id, addPlayerName, onAddPlayerNameChange, onAddPlayer }: AddPlayerProps & { id?: string }) {
-  return (
-    <div className="flex gap-2">
-      <input id={id} aria-label="Player name" className="input-field min-w-0 flex-1"
-        placeholder="Player name..." value={addPlayerName}
-        onChange={event => onAddPlayerNameChange(event.target.value)}
-        onKeyDown={event => event.key === 'Enter' && onAddPlayer()} />
-      <button type="button" className="btn-primary text-sm py-1 px-3" aria-label="Add player" onClick={onAddPlayer}>Add</button>
-    </div>
-  );
-}
-
 export default function PlayersTab({
   players,
   gameState,
@@ -30,9 +12,6 @@ export default function PlayersTab({
   membershipLocked = false,
   showTestBuzzers = false,
   lobbyControls,
-  addPlayerName,
-  onAddPlayerNameChange,
-  onAddPlayer,
   renamingPlayerId,
   renameValue,
   onRenameValueChange,
@@ -61,7 +40,7 @@ export default function PlayersTab({
   onSaveRename: (playerId: string) => void;
   onAdjustScore: (playerId: string, delta: number) => void;
   onRemovePlayer: (playerId: string) => void;
-} & AddPlayerProps) {
+}) {
   const [, tick] = useState(0);
   useEffect(() => {
     if (!showTestBuzzers) return;
@@ -72,12 +51,10 @@ export default function PlayersTab({
   const lobbyTeams = lobbyControls && teamMode ? gameState?.teams : undefined;
   return (
     <div className="space-y-3">
-      {!lobbyControls && !membershipLocked && <AddPlayerControl addPlayerName={addPlayerName}
-        onAddPlayerNameChange={onAddPlayerNameChange} onAddPlayer={onAddPlayer} />}
       {players.length === 0 && (
         <p className="text-sm text-slate-300">{lobbyControls
           ? 'Share the join link or add a player in Host tools.'
-          : 'No players. Add some above or share the buzzer URL.'}</p>
+          : 'No players in the game.'}</p>
       )}
       {players.map(player => {
         const team = lobbyTeams?.find(team => team.id === player.teamId);

@@ -2,6 +2,7 @@ import { hostFetch } from '../lib/hostAuth';
 import { emitHostSession } from '../lib/hostSessionAuth';
 import { THEME_MEDIA_ID } from '@shared/mediaControls';
 import BoardMediaControls from '../components/host/BoardMediaControls';
+import AddPlayerForm from '../components/host/AddPlayerForm';
 import HostLobby from '../components/host/HostLobby';
 import TeamsPanel from '../components/host/TeamsPanel';
 import LobbyRulesScript from '../components/host/LobbyRulesScript';
@@ -418,15 +419,14 @@ function HostSession({ boardId }: { boardId: string }) {
   const showingBoard = !lobby && !finished && (!mobile || (!showingClue && !showingPlayers));
   const liveView = showingClue || (mobile && active && showingPlayers);
   const commandsDisabled = !ready || commandPending;
+  const membershipLocked = gameState.mode === 'teams' && !lobby;
+  const addPlayerProps = { value: addPlayerName, onChange: setAddPlayerName, onAdd: addPlayer };
   const playersProps = {
     gameState,
     roomCode,
     teamMode: gameState.mode === 'teams',
-    membershipLocked: gameState.mode === 'teams' && !lobby,
+    membershipLocked,
     players: gameState.players,
-    addPlayerName,
-    onAddPlayerNameChange: setAddPlayerName,
-    onAddPlayer: addPlayer,
     renamingPlayerId,
     renameValue,
     onRenameValueChange: setRenameValue,
@@ -527,6 +527,9 @@ function HostSession({ boardId }: { boardId: string }) {
                 <ShareLink label="Player buzzer link" url={buzzUrl} open />
                 <ShareLink label="Projector QR code" url={qrUrl} open />
               </>}
+              {!lobby && !finished && !membershipLocked && <fieldset disabled={commandsDisabled} className="min-w-0 border-t border-slate-700 pt-3">
+                <AddPlayerForm id="live-player-name" {...addPlayerProps} />
+              </fieldset>}
               {!lobby && !finished && <LobbyRulesScript initiallyOpen={false} />}
               <fieldset disabled={!ready} className="min-w-0 space-y-2 border-t border-slate-700 pt-3">
                 {!lobby && !finished && <div>
@@ -582,7 +585,7 @@ function HostSession({ boardId }: { boardId: string }) {
         </main>
       ) : lobby ? (
         <HostLobby key={roomCode} gameState={gameState} roomCode={roomCode} ready={ready}
-          boardUrl={boardUrl} buzzUrl={buzzUrl} qrUrl={qrUrl} playersProps={playersProps}
+          boardUrl={boardUrl} buzzUrl={buzzUrl} qrUrl={qrUrl} playersProps={playersProps} addPlayerProps={addPlayerProps}
           onPlayTheme={() => emitWhileReady(SOCKET_EVENTS.HOST_MEDIA_COMMAND, { mediaId: THEME_MEDIA_ID, action: 'play' })}
           onPractice={action => emitWhileReady(SOCKET_EVENTS.HOST_LOBBY_BUZZER, { action }, result => {
             setHostError(result.ok ? '' : result.error ?? 'Could not update buzzer test');
