@@ -117,6 +117,41 @@ npm run dev
 
 ---
 
+## MCP board authoring
+
+Run the standalone Jeopardy backend, then build the local MCP server from the
+repository root.
+
+```bash
+npm ci --prefix backend
+npm run build --prefix backend
+```
+
+Configure your MCP client to launch `node` over `stdio` with the absolute path
+to `backend/dist/mcp/index.js` as its argument. The server calls the existing
+board API and defaults to `http://127.0.0.1:3001`. Set `JEOPARDY_BACKEND_URL`
+in the MCP process environment if your backend uses a different origin, such as
+`http://127.0.0.1:3002` in development. If the backend requires a host passcode,
+provide the same `HOST_PASSCODE` to the MCP process through your client's
+secret or environment configuration. This entry point supports standalone
+authentication and connects over `stdio`.
+
+- `list_boards` lists board summaries.
+- `get_board` returns rounds, question IDs, clues, correct responses, and `updatedAt`.
+- `create_board` creates an empty board or seeds rounds with categories and clues.
+  Each category supplies one question per `pointValues` entry, in the same order.
+- `update_clue` edits a regular clue's text, correct response, or Daily Double
+  flag. Pass the `updatedAt` returned by `get_board`. If the version is stale,
+  reload the board and review the current clue before editing again.
+
+To inspect or call the tools interactively, launch [MCP Inspector](https://modelcontextprotocol.io/docs/tools/inspector)
+and set `JEOPARDY_BACKEND_URL` and `HOST_PASSCODE` under **Environment Variables**
+in its connection settings as needed.
+
+```bash
+npx @modelcontextprotocol/inspector node "$PWD/backend/dist/mcp/index.js"
+```
+
 ## Container deployment
 
 Run independently with Docker Compose, or use the optional Traefik configuration
