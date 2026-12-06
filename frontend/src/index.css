@@ -451,7 +451,6 @@
   gap: .75rem;
   min-width: 0;
 }
-.host-lobby-tools { background: #111827; }
 .host-lobby-player {
   display: flex;
   flex-direction: column;

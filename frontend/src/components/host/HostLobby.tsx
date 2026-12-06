@@ -132,7 +132,7 @@ export default function HostLobby({
           </section>}
         </fieldset>
 
-        <details className="host-disclosure host-lobby-tools">
+        <details className="host-disclosure host-lobby-tools bg-gray-900">
           <summary className="font-bold">Host tools</summary>
           <div className="space-y-3">
             <fieldset disabled={!ready} className="min-w-0 space-y-3">
@@ -147,7 +147,7 @@ export default function HostLobby({
             </fieldset>
           </div>
         </details>
-        <LobbyRulesScript initiallyOpen={false} />
+        <LobbyRulesScript initiallyOpen={false} compact />
       </div>
     </main>
   );
