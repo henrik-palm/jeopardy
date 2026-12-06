@@ -411,12 +411,86 @@
 .host-menu-content { background: #111827; }
 .host-action-message { color: #fef3c7; }
 
+.host-lobby {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(19rem, 24rem);
+  gap: 1rem;
+  align-items: start;
+  width: 100%;
+  max-width: 76rem;
+  margin-inline: auto;
+  padding: 1rem;
+}
+.host-lobby-panel {
+  padding: 1rem;
+  border: 1px solid #334155;
+  border-radius: .75rem;
+  background: #111827;
+}
+.host-lobby-sidebar {
+  position: sticky;
+  top: 1rem;
+  grid-column: 2;
+  grid-row: 1;
+  display: flex;
+  flex-direction: column;
+  gap: .75rem;
+  max-height: calc(100dvh - 2rem);
+}
+.host-lobby-invite, .host-lobby-start {
+  display: flex;
+  flex-direction: column;
+  gap: .625rem;
+}
+.host-lobby-invite { overflow: auto; }
+.host-lobby-start { flex-shrink: 0; }
+.host-lobby-setup {
+  grid-column: 1;
+  grid-row: 1;
+  display: grid;
+  gap: .75rem;
+  min-width: 0;
+}
+.host-lobby-tools { background: #111827; }
+.host-lobby-player {
+  display: flex;
+  flex-direction: column;
+  gap: .375rem;
+  padding-block: .375rem;
+  border-top: 1px solid #334155;
+}
+.host-lobby-player :is(button, select) { min-height: 2.25rem; }
+
 @media (max-width: 1023px) {
+  .host-lobby {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    align-items: stretch;
+    gap: .75rem;
+    max-width: 44rem;
+    padding: .75rem .75rem 0;
+  }
+  .host-lobby-sidebar { display: contents; }
+  .host-lobby-invite { overflow: visible; }
+  .host-lobby-start {
+    position: sticky;
+    z-index: 10;
+    bottom: 0;
+    order: 1;
+    margin-block-start: auto;
+    margin-inline: -.75rem;
+    padding: .625rem .75rem max(.625rem, env(safe-area-inset-bottom));
+    border-radius: 0;
+    border-width: 1px 0 0;
+    box-shadow: 0 -.5rem 1rem #02061755;
+  }
   .host-screen {
     min-height: 100dvh;
     padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
     padding-bottom: env(safe-area-inset-bottom);
   }
+  .host-screen[data-lobby="true"] { padding-bottom: 0; }
   .host-screen[data-active="true"] {
     height: var(--host-viewport-height, 100dvh);
     min-height: 0;

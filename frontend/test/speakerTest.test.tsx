@@ -93,10 +93,10 @@ test('speaker test plays only on the board, supports replay/stop and reports pla
     assert.equal(audio.currentTime, 0);
     blocked = true;
     await click('host', 'Test speakers');
-    assert.match(document.querySelector('#host button')!.getAttribute('title')!, /Click anywhere on the board view/);
+    assert.match(document.querySelector('#host [role="status"]')!.textContent!, /Click anywhere on the board view/);
     blocked = false;
     await click('host', 'Test speakers');
-    assert.equal(document.querySelector('#host button')!.getAttribute('title'), null);
+    assert.equal(document.querySelector('#host [role="status"]'), null);
     await act(async () => {
       Object.defineProperty(audio, 'ended', { value: true, configurable: true });
       audio.dispatchEvent(new dom.window.Event('ended'));

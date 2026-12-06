@@ -40,6 +40,12 @@ test('board lobby, host readiness and phones follow the explicit start transitio
         const ok = gm.setLobbyBuzzer(room, payload.action);
         ack?.({ ok });
         handlers.get(E.GAME_STATE)?.(structuredClone(state));
+      } else if (event === E.HOST_ASSIGN_TEAM || event === E.HOST_SET_MODE) {
+        const result = event === E.HOST_ASSIGN_TEAM
+          ? gm.assignTeam(room, payload.playerId, payload.teamId)
+          : gm.setMode(room, payload.mode);
+        ack?.(result);
+        handlers.get(E.GAME_STATE)?.(structuredClone(state));
       }
     },
     timeout: () => ({ emit: (event: string, _payload: unknown, ack: (...args: any[]) => void) => {
@@ -125,8 +131,13 @@ test('board lobby, host readiness and phones follow the explicit start transitio
     await mount('/host/board', '/host/:boardId', <Host />);
     await act(async () => handlers.get(E.HOST_CREATED)!({ roomCode: room, state: structuredClone(state) }));
     const control = (text: string) => [...document.querySelectorAll('button')].find(button => button.textContent === text)!;
+    const invite = document.querySelector('[aria-labelledby="lobby-invite-title"]')!;
+    const tools = document.querySelector<HTMLDetailsElement>('.host-lobby-tools')!;
+    assert.ok(invite.querySelector('a[href$="/board/' + room + '"]'));
+    assert.ok(invite.querySelector('[aria-label="Share join link"]'));
+    assert.equal(tools.open, false);
     assert.equal(control('Play theme').disabled, false, 'theme is available without an open clue');
-    assert.equal(control('Play theme').previousElementSibling?.textContent, '📺 Board View');
+    assert.ok(tools.contains(control('Play theme')));
     const joinBase = document.querySelector<HTMLInputElement>('#player-join-base-url')!;
     await act(async () => {
       Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value')!.set!.call(joinBase, '192.168.1.42:5173');
@@ -154,11 +165,30 @@ test('board lobby, host readiness and phones follow the explicit start transitio
     assert.equal(document.querySelector('[aria-label="Answer countdown"]'), null);
     const start = () => [...document.querySelectorAll('button')].find(b => b.textContent === 'Start game')!;
     assert.equal(start().disabled, true);
-    assert.match(document.body.textContent!, /Assign every player/);
+    assert.match(document.querySelector('#lobby-readiness')!.textContent!, /Assign Bob to a team/);
+    const assignment = document.querySelector<HTMLSelectElement>('[aria-label="Team for Bob"]')!;
+    assert.ok(assignment.closest('.host-lobby-player')?.querySelector('[aria-label="Rename Bob"]'));
+    assert.match(document.querySelector('[aria-label="Team for Alice"]')!.closest('.host-lobby-player')!.textContent!, /Captain/);
+    assert.equal(document.querySelectorAll('[aria-label="Team for Bob"]').length, 1);
+    await act(async () => control('Go to setup').click());
+    assert.equal(document.activeElement, assignment);
     assert.doesNotMatch(document.body.textContent!, /Test category|Start Final Jeopardy|Next Round|Select a card/);
-    gm.assignTeam(room, bob.id, state.teams[0].id);
+    const mode = document.querySelector<HTMLSelectElement>('.host-lobby-setup select')!;
+    async function select(element: HTMLSelectElement, value: string) {
+      await act(async () => {
+        element.value = value;
+        element.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+      });
+    }
+    await select(mode, 'individual');
+    assert.equal(state.mode, 'individual');
+    assert.equal(start().disabled, false);
+    assert.equal(document.querySelector('[aria-label="Team for Bob"]'), null);
+    await select(mode, 'teams');
+    const restoredAssignment = document.querySelector<HTMLSelectElement>('[aria-label="Team for Bob"]')!;
+    await select(restoredAssignment, state.teams[0].id);
+    assert.equal(state.players.find(player => player.id === bob.id)?.teamId, state.teams[0].id);
     const lobby = structuredClone(state);
-    await broadcast();
     assert.equal(start().disabled, false);
     await act(async () => start().click());
     assert.equal(emitted.at(-1), E.HOST_START);

@@ -2,10 +2,9 @@ import { hostFetch } from '../lib/hostAuth';
 import { emitHostSession } from '../lib/hostSessionAuth';
 import { THEME_MEDIA_ID } from '@shared/mediaControls';
 import BoardMediaControls from '../components/host/BoardMediaControls';
+import HostLobby from '../components/host/HostLobby';
 import TeamsPanel from '../components/host/TeamsPanel';
 import LobbyRulesScript from '../components/host/LobbyRulesScript';
-import LobbyBuzzerTest from '../components/shared/LobbyBuzzerTest';
-import LobbySpeakerTest from '../components/shared/LobbySpeakerTest';
 import { getCompetitor, playerLabel } from '@shared/competitors';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
@@ -20,7 +19,6 @@ import { getRound, isRoundComplete } from '../utils/rounds';
 import { PLAYER_COLORS } from '../utils/colors';
 import { hasPendingAnswer } from '@shared/questionFlow';
 import { getQuestionShortcut, ignoresHostShortcut } from '../utils/questionShortcuts';
-import PlayerJoinUrlSetting from '../components/host/PlayerJoinUrlSetting';
 import { playerJoinUrl } from '@shared/joinUrl';
 import ShareLink from '../components/host/ShareLink';
 import BoardGrid from '../components/host/BoardGrid';
@@ -34,7 +32,6 @@ import StatsTab from '../components/host/StatsTab';
 import { getHostRoom, saveHostRoom, clearHostRoom } from '../lib/hostRoom';
 
 import CluePicker from '../components/host/CluePicker';
-import PlayerJoinCode from '../components/shared/PlayerJoinCode';
 import { useMobileHost } from '../hooks/useMobileHost';
 import { hostStage, type HostCommand } from '@shared/hostStage';
 
@@ -417,27 +414,25 @@ function HostSession({ boardId }: { boardId: string }) {
   const showingBoard = !lobby && !finished && (!mobile || (!showingClue && !showingPlayers));
   const liveView = showingClue || (mobile && active && showingPlayers);
   const commandsDisabled = !ready || commandPending;
-  const playersPanel = (
-    <PlayersTab
-      gameState={gameState}
-      roomCode={roomCode}
-      teamMode={gameState.mode === 'teams'}
-      membershipLocked={gameState.mode === 'teams' && gameState.phase !== 'lobby'}
-      players={gameState.players}
-      addPlayerName={addPlayerName}
-      onAddPlayerNameChange={setAddPlayerName}
-      onAddPlayer={addPlayer}
-      renamingPlayerId={renamingPlayerId}
-      renameValue={renameValue}
-      onRenameValueChange={setRenameValue}
-      renameError={renameError}
-      onStartRename={startRenamePlayer}
-      onCancelRename={cancelRenamePlayer}
-      onSaveRename={saveRenamePlayer}
-      onAdjustScore={adjustScore}
-      onRemovePlayer={removePlayer}
-    />
-  );
+  const playersProps = {
+    gameState,
+    roomCode,
+    teamMode: gameState.mode === 'teams',
+    membershipLocked: gameState.mode === 'teams' && !lobby,
+    players: gameState.players,
+    addPlayerName,
+    onAddPlayerNameChange: setAddPlayerName,
+    onAddPlayer: addPlayer,
+    renamingPlayerId,
+    renameValue,
+    onRenameValueChange: setRenameValue,
+    renameError,
+    onStartRename: startRenamePlayer,
+    onCancelRename: cancelRenamePlayer,
+    onSaveRename: saveRenamePlayer,
+    onAdjustScore: adjustScore,
+    onRemovePlayer: removePlayer,
+  };
   const cluePanel = gameState.finalJeopardy ? (
     <HostFinalPanel roomCode={roomCode} gameState={gameState} board={board} runCommand={runCommand} shortcutsEnabled={!showingPlayers}
       mediaControls={<BoardMediaControls board={board} gameState={gameState} roomCode={roomCode} />} />
@@ -488,13 +483,13 @@ function HostSession({ boardId }: { boardId: string }) {
   ) : null;
 
   return (
-    <div ref={screenRef} data-active={liveView} className="host-screen min-h-screen bg-gray-950 flex flex-col text-white">
+    <div ref={screenRef} data-active={liveView} data-lobby={lobby} className="host-screen min-h-screen bg-gray-950 flex flex-col text-white">
       <header className="host-header bg-gray-900 border-b border-gray-700 px-3 py-2 flex items-center justify-between gap-2">
         <div className="min-w-0">
           <h1 className="truncate text-base lg:text-xl font-bold text-jeopardy-gold">{board.name}</h1>
           <div className="flex flex-wrap gap-x-2 text-xs text-slate-300">
             <span>{lobby ? 'Lobby' : `Round ${gameState.currentRoundIndex + 1} of ${board.rounds.length}`}</span>
-            <span className="whitespace-nowrap">Room <strong className="text-white">{roomCode}</strong></span>
+            {!lobby && <span className="whitespace-nowrap">Room <strong className="text-white">{roomCode}</strong></span>}
             <span role="status" className={ready ? 'text-emerald-300' : 'text-amber-300'}>
               {{ closed: 'Room closed', ready: 'Connected', syncing: 'Syncing game…', disconnected: 'Disconnected' }[connection]}
             </span>
@@ -515,14 +510,16 @@ function HostSession({ boardId }: { boardId: string }) {
                 gameMenu.current?.removeAttribute('open');
                 setShowingPlayers(true);
               }}>Players &amp; scores</button>}
-              <div className="flex flex-wrap items-center gap-2">
-                <a href={boardUrl} target="_blank" rel="noopener" className="host-touch-link btn-ghost text-sm py-1 px-3">📺 Board View</a>
-                <button className="btn-ghost text-sm" disabled={!ready} onClick={() =>
-                  emitWhileReady(SOCKET_EVENTS.HOST_MEDIA_COMMAND, { mediaId: THEME_MEDIA_ID, action: 'play' })}>Play theme</button>
-              </div>
-              <ShareLink label="Projector board link" url={boardUrl} />
-              <ShareLink label="Player buzzer link" url={buzzUrl} open />
-              <ShareLink label="Projector QR code" url={qrUrl} open />
+              {!lobby && <>
+                <div className="flex flex-wrap items-center gap-2">
+                  <a href={boardUrl} target="_blank" rel="noopener" className="host-touch-link btn-ghost text-sm py-1 px-3">📺 Board View</a>
+                  <button className="btn-ghost text-sm" disabled={!ready} onClick={() =>
+                    emitWhileReady(SOCKET_EVENTS.HOST_MEDIA_COMMAND, { mediaId: THEME_MEDIA_ID, action: 'play' })}>Play theme</button>
+                </div>
+                <ShareLink label="Projector board link" url={boardUrl} />
+                <ShareLink label="Player buzzer link" url={buzzUrl} open />
+                <ShareLink label="Projector QR code" url={qrUrl} open />
+              </>}
               {!lobby && !finished && <LobbyRulesScript initiallyOpen={false} />}
               <fieldset disabled={!ready} className="min-w-0 space-y-2 border-t border-slate-700 pt-3">
                 <label className="flex items-center justify-between gap-2 text-sm">
@@ -561,39 +558,12 @@ function HostSession({ boardId }: { boardId: string }) {
           <Leaderboard gameState={gameState} />
         </main>
       ) : lobby ? (
-        <main className="mx-auto w-full max-w-2xl space-y-4 p-3 lg:p-5" aria-label="Lobby setup">
-          <section aria-label="Invite players" className="host-invite space-y-2 rounded-xl border border-slate-700 bg-slate-900 p-3">
-            <ShareLink label="Player buzzer link" url={buzzUrl} shareLabel="Share player link" />
-            <details className="host-disclosure">
-              <summary>Show player QR</summary>
-              <PlayerJoinCode roomCode={roomCode} baseUrl={gameState.settings.playerJoinBaseUrl} />
-              <a className="host-touch-link btn-ghost mt-3 text-sm" href={qrUrl} target="_blank" rel="noopener">Open projector QR</a>
-            </details>
-          </section>
-          <fieldset disabled={!ready} className="min-w-0 space-y-4">
-            <section aria-label="Player roster">
-              <h2 className="mb-2 text-lg font-bold text-white">Players <span className="text-slate-300">· {gameState.players.length} joined</span></h2>
-              {playersPanel}
-            </section>
-            <TeamsPanel gameState={gameState} roomCode={roomCode} />
-            <LobbyRulesScript initiallyOpen={false} />
-            <details className="host-disclosure">
-              <summary>Test setup</summary>
-              <div className="space-y-3">
-                <LobbySpeakerTest roomCode={roomCode} />
-                <LobbyBuzzerTest gameState={gameState} onAction={action => {
-                  emitWhileReady(SOCKET_EVENTS.HOST_LOBBY_BUZZER, { action }, (res: { ok: boolean; error?: string }) => {
-                    setHostError(res.ok ? '' : res.error ?? 'Could not update buzzer test');
-                  });
-                }} />
-              </div>
-            </details>
-            <details className="host-disclosure">
-              <summary>Player join URL settings</summary>
-              <PlayerJoinUrlSetting roomCode={roomCode} baseUrl={gameState.settings.playerJoinBaseUrl} />
-            </details>
-          </fieldset>
-        </main>
+        <HostLobby key={roomCode} gameState={gameState} roomCode={roomCode} ready={ready}
+          boardUrl={boardUrl} buzzUrl={buzzUrl} qrUrl={qrUrl} playersProps={playersProps}
+          onPlayTheme={() => emitWhileReady(SOCKET_EVENTS.HOST_MEDIA_COMMAND, { mediaId: THEME_MEDIA_ID, action: 'play' })}
+          onPractice={action => emitWhileReady(SOCKET_EVENTS.HOST_LOBBY_BUZZER, { action }, result => {
+            setHostError(result.ok ? '' : result.error ?? 'Could not update buzzer test');
+          })} />
       ) : (
         <main className="host-main flex flex-1 flex-col lg:flex-row overflow-hidden">
           <div hidden={!showingBoard} className="flex-1 min-w-0 overflow-auto p-3">
@@ -627,7 +597,7 @@ function HostSession({ boardId }: { boardId: string }) {
               </div>
               <div className="p-3">
                 {tab === 'players' && <fieldset disabled={commandsDisabled} className="min-w-0">
-                  <TeamsPanel gameState={gameState} roomCode={roomCode} />{playersPanel}
+                  <TeamsPanel gameState={gameState} roomCode={roomCode} /><PlayersTab {...playersProps} />
                 </fieldset>}
                 {tab === 'log' && <LogTab gameLog={gameLog} onClearLog={clearLog} />}
                 {tab === 'stats' && <StatsTab playerStats={playerStats} answeredQuestionsCount={gameState.answeredQuestions.length} gameLog={gameLog} />}

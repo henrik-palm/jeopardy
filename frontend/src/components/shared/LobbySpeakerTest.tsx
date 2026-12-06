@@ -90,7 +90,8 @@ export default function LobbySpeakerTest({ roomCode }: { roomCode?: string }) {
   return <section aria-label="Lobby speaker test" className="rounded-xl border border-gray-700 bg-gray-900 p-4 space-y-3">
     <h2 className="text-xl font-bold text-jeopardy-gold">Speaker test</h2>
     <div className="flex flex-wrap gap-2">
-      <button className="btn-primary text-sm" title={status?.error} onClick={() => send('play')}>{status?.playing ? 'Replay speaker test' : 'Test speakers'}</button>
+      <button className="btn-primary text-sm" onClick={() => send('play')}>{status?.playing ? 'Replay speaker test' : 'Test speakers'}</button>
     </div>
+    {status?.error && <p role="status" className="text-sm text-amber-300">{status.error}</p>}
   </section>;
 }

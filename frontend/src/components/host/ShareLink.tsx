@@ -38,17 +38,28 @@ export default function ShareLink({ label, url, open = false, wrap = false, shar
       if (!(error instanceof DOMException) || error.name !== 'AbortError') await copy();
     }
   }
+  if (shareLabel) {
+    return <div className="grid gap-2">
+      <button type="button" className="btn-ghost text-sm" aria-label={shareLabel} onClick={share}>
+        {copied ? 'Copied' : shareLabel}
+      </button>
+      {copied && <span role="status" className="sr-only">Link copied</span>}
+      {error && <p role="status" className="text-sm text-yellow-300">
+        Select and copy the join link. <span className="block select-all break-all font-mono text-slate-200">{url}</span>
+      </p>}
+    </div>;
+  }
   return (
     <div className="bg-gray-800 rounded p-2 flex items-center gap-2">
       <div className="flex-1 min-w-0">
         <div className="text-xs text-gray-400">{label}</div>
-        {(!shareLabel || error) && <div className={`${wrap || error ? 'break-all select-all' : 'truncate'} text-xs text-gray-300 font-mono`}>{url}</div>}
+        <div className={`${wrap || error ? 'break-all select-all' : 'truncate'} text-xs text-gray-300 font-mono`}>{url}</div>
         {copied && <span role="status" className="sr-only">Link copied</span>}
         {error && <p role="status" className="text-sm text-yellow-300">Select and copy the URL above.</p>}
       </div>
       {open && <a href={url} target="_blank" rel="noopener noreferrer" title="Open in a new tab" className="host-touch-link text-xs btn-ghost py-1 px-2 flex-shrink-0">Open</a>}
-      <button className="text-xs btn-ghost py-1 px-2 flex-shrink-0" aria-label={shareLabel ?? `Copy ${label.toLowerCase()}`} onClick={shareLabel ? share : copy}>
-        {copied ? 'Copied' : shareLabel ?? 'Copy'}
+      <button className="text-xs btn-ghost py-1 px-2 flex-shrink-0" aria-label={`Copy ${label.toLowerCase()}`} onClick={copy}>
+        {copied ? 'Copied' : 'Copy'}
       </button>
     </div>
   );
