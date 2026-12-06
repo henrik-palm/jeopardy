@@ -1,0 +1,160 @@
+#!/usr/bin/python3 -I
+"""Root-owned entrypoint for the Jeopardy-only SSH deployment account."""
+
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+CONFIG = Path("/etc/jeopardy")
+STATE = Path("/var/lib/jeopardy-deploy")
+PROJECT = "jeopardy-isolated-mrpe6c7z"
+APP = f"{PROJECT}-app-1"
+VOLUME = f"{PROJECT}_jeopardy_data"
+REPOSITORY = "henrik-palm/jeopardy"
+IMAGE = f"ghcr.io/{REPOSITORY}"
+PENDING = STATE / "pending.json"
+DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
+ENV = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": "/root", "GH_PROMPT_DISABLED": "1"}
+
+
+def run(*command, capture=False, timeout=120, env=None):
+    return subprocess.run(command, env=ENV if env is None else env, cwd=CONFIG,
+                          text=True, capture_output=capture, check=True, timeout=timeout).stdout
+
+
+def compose(image, *args, capture=False, timeout=120):
+    return run("docker", "compose", "--project-name", PROJECT, "--project-directory", str(CONFIG),
+               "--env-file", str(CONFIG / ".env"), "-f", str(CONFIG / "docker-compose.traefik.yml"),
+               "-f", str(CONFIG / "compose.local.yml"), *args, capture=capture, timeout=timeout,
+               env=dict(ENV, JEOPARDY_IMAGE=image))
+
+
+def inspect(kind, value):
+    return json.loads(run("docker", kind, "inspect", value, capture=True))[0]
+
+
+def check_volume(container):
+    mounts = container["Mounts"]
+    if len(mounts) != 1 or mounts[0]["Name"] != VOLUME or mounts[0]["Destination"] != "/app/data":
+        raise RuntimeError("Jeopardy is not using the expected data volume.")
+
+
+def status(host, path):
+    return run("curl", "--silent", "--max-time", "4", "--output", "/dev/null",
+               "--write-out", "%{http_code}", "--resolve", f"{host}:443:127.0.0.1",
+               f"https://{host}{path}", capture=True)
+
+
+def routes(container):
+    labels = container["Config"]["Labels"]
+    player = labels["traefik.http.routers.jeopardy-players.rule"].split(chr(96))[1]
+    admin = labels["traefik.http.routers.jeopardy-admin.rule"].split(chr(96))[1]
+    return (status(player, "/api/health") == "200"
+            and status(player, "/buzz/DEMO") == "200"
+            and status(player, "/socket.io/?EIO=4&transport=polling") == "200"
+            and status(player, "/api/boards") == "404"
+            and status(admin, "/api/host-auth") in {"302", "303", "307", "308", "401", "403"})
+
+
+def verify_live(image_id):
+    for _ in range(10):
+        container = inspect("container", APP)
+        check_volume(container)
+        if container["Image"] != image_id:
+            raise RuntimeError("The live Jeopardy image differs from the requested image.")
+        try:
+            if container["State"]["Health"]["Status"] == "healthy" and routes(container):
+                return
+        except subprocess.CalledProcessError:
+            pass
+        time.sleep(2)
+    raise RuntimeError("Jeopardy did not pass the live route checks.")
+
+
+def recreate(image, image_id):
+    if compose(image, "config", "--services", capture=True).split() != ["app"]:
+        raise RuntimeError("Expected a Compose configuration containing only app.")
+    compose(image, "up", "-d", "--no-deps", "--no-build", "--pull", "never", "--wait",
+            "--wait-timeout", "90", "app")
+    verify_live(image_id)
+
+
+def record_pending(previous_image, previous_id):
+    with tempfile.NamedTemporaryFile(mode="w", dir=STATE, delete=False) as staged:
+        json.dump({"image": previous_image, "id": previous_id}, staged)
+        staged.flush()
+        os.fsync(staged.fileno())
+    os.replace(staged.name, PENDING)
+
+
+def rollback():
+    previous = json.loads(PENDING.read_text())
+    image = previous["image"]
+    if inspect("image", image)["Id"] != previous["id"]:
+        raise RuntimeError("The previous image reference no longer points to the recorded image.")
+    print("Restoring the previous Jeopardy image.", flush=True)
+    recreate(image, previous["id"])
+    PENDING.unlink()
+
+
+def verify_release(image):
+    run("gh", "attestation", "verify", f"oci://{image}", "--bundle-from-oci", "--repo", REPOSITORY,
+        "--cert-identity", f"https://github.com/{REPOSITORY}/.github/workflows/ci.yml@refs/heads/master",
+        "--source-ref", "refs/heads/master", "--deny-self-hosted-runners")
+
+
+def deploy(digest):
+    image = f"{IMAGE}@{digest}"
+    with (STATE / "deploy.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if PENDING.exists():
+            rollback()
+
+        current = inspect("container", APP)
+        check_volume(current)
+        labels = current["Config"]["Labels"]
+        if labels["com.docker.compose.project"] != PROJECT or labels["com.docker.compose.service"] != "app":
+            raise RuntimeError("The running container is outside the Jeopardy Compose service.")
+
+        verify_release(image)
+        if current["Config"]["Image"] == image:
+            verify_live(current["Image"])
+            print("Jeopardy already runs this image and is healthy.")
+            return
+
+        previous_image = current["Config"]["Image"]
+        if inspect("image", previous_image)["Id"] != current["Image"]:
+            raise RuntimeError("The rollback image reference has moved.")
+        run("docker", "pull", image, timeout=300)
+        candidate = inspect("image", image)
+        if candidate["Os"] != "linux" or candidate["Architecture"] != "arm64":
+            raise RuntimeError("Expected a Linux ARM64 image.")
+        record_pending(previous_image, current["Image"])
+        try:
+            recreate(image, candidate["Id"])
+        except Exception:
+            rollback()
+            raise
+        PENDING.unlink()
+        print(f"Deployed Jeopardy {digest} on the original data volume.")
+
+
+if __name__ == "__main__":
+    try:
+        # The authorized key's fixed command passes the digest on stdin.
+        signal.alarm(15)
+        requested = sys.stdin.readline(73).rstrip("\n")
+        signal.alarm(0)
+        if len(sys.argv) != 1 or not DIGEST.fullmatch(requested):
+            raise ValueError("Expected a sha256 image digest on stdin.")
+        deploy(requested)
+    except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as error:
+        print(f"Jeopardy deployment failed: {error}", file=sys.stderr)
+        sys.exit(1)

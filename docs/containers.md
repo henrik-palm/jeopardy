@@ -25,6 +25,8 @@ internet access: passcodes travel with host requests.
 
 ## Existing Traefik and SSO
 
+For the existing Raspberry Pi installation, see the [GitHub Actions deployment guide](deploy-pi.md).
+
 Use **docker-compose.traefik.yml instead of docker-compose.yml**. It starts the
 same image without publishing a host port and joins an existing external Docker
 network. It does not create or modify your reverse proxy or identity provider.
