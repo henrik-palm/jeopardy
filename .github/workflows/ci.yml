@@ -1,9 +1,11 @@
 name: CI
 
 on:
-  pull_request:
-  push:
-    branches: [master]
+  workflow_call:
+    outputs:
+      digest:
+        description: Digest of the tested and attested ARM64 image
+        value: ${{ jobs.publish.outputs.digest }}
 
 permissions:
   contents: read
@@ -52,24 +54,25 @@ jobs:
       - name: Smoke test
         run: scripts/deploy/smoke-test.sh jeopardy-ci
       - name: Save tested image
-        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
         run: |
           set -o pipefail
           docker image save jeopardy-ci | gzip -1 > "$RUNNER_TEMP/jeopardy.tar.gz"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
         with:
           name: jeopardy-arm64
           path: ${{ runner.temp }}/jeopardy.tar.gz
           compression-level: 0
           retention-days: 7
           if-no-files-found: error
+          overwrite: true
 
   publish:
     name: Publish tested image
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master' && github.repository == 'henrik-palm/jeopardy'
+    if: github.event_name == 'workflow_dispatch' && github.workflow_ref == 'henrik-palm/jeopardy/.github/workflows/deploy.yml@refs/heads/master'
     needs: [test, deploy-tests, image]
     runs-on: ubuntu-24.04-arm
+    outputs:
+      digest: ${{ steps.publish.outputs.digest }}
     permissions:
       contents: read
       packages: write

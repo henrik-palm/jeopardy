@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       commit:
-        description: Full commit SHA (leave blank to deploy the selected branch's latest commit)
+        description: Full SHA of a previously published commit (leave blank to build and deploy the latest master commit)
         required: false
         type: string
 
@@ -15,8 +15,20 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  ci:
+    if: github.repository == 'henrik-palm/jeopardy' && github.ref == 'refs/heads/master' && inputs.commit == ''
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+
   deploy:
-    if: github.repository == 'henrik-palm/jeopardy' && github.ref == 'refs/heads/master'
+    needs: ci
+    if: >-
+      !cancelled() && github.repository == 'henrik-palm/jeopardy' && github.ref == 'refs/heads/master' &&
+      (needs.ci.result == 'success' || (needs.ci.result == 'skipped' && inputs.commit != ''))
     runs-on: ubuntu-24.04
     environment: production
     timeout-minutes: 15
@@ -31,6 +43,7 @@ jobs:
         id: image
         env:
           REQUESTED_COMMIT: ${{ inputs.commit }}
+          BUILT_DIGEST: ${{ needs.ci.outputs.digest }}
           GH_TOKEN: ${{ github.token }}
         run: |
           commit=${REQUESTED_COMMIT:-$GITHUB_SHA}
@@ -38,12 +51,18 @@ jobs:
             echo "::error::Enter a full commit SHA or leave the field blank."
             exit 1
           fi
-          if ! manifest=$(docker buildx imagetools inspect "$IMAGE:$commit" --format '{{json .Manifest}}'); then
-            echo "::error::Could not resolve the image for $commit. Verify that CI published it, then retry."
+          digest=$BUILT_DIGEST
+          if [[ -n "$REQUESTED_COMMIT" ]]; then
+            if ! manifest=$(docker buildx imagetools inspect "$IMAGE:$commit" --format '{{json .Manifest}}'); then
+              echo "::error::No previously published image found for $commit."
+              exit 1
+            fi
+            digest=$(jq -er '.digest' <<< "$manifest")
+          fi
+          if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::No valid image digest was resolved for $commit."
             exit 1
           fi
-          digest=$(jq -er '.digest' <<< "$manifest")
-          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
           gh attestation verify "oci://$IMAGE@$digest" --repo "$GITHUB_REPOSITORY" \
             --cert-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/ci.yml@refs/heads/master" \
             --source-ref refs/heads/master --source-digest "$commit" --deny-self-hosted-runners

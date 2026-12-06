@@ -1,16 +1,16 @@
 # Deploy Jeopardy to the Raspberry Pi
 
-CI runs on GitHub-hosted runners and publishes the tested Linux ARM64 image to
-GHCR on successful pushes to master. The commit SHA is its tag, and the CI
-summary shows the image digest. The **Deploy Jeopardy** workflow defaults to
-the selected branch's latest commit at dispatch and accepts a full commit SHA
-to deploy a specific build. It sends the verified digest to the Pi.
+**Deploy Jeopardy** runs manually from master. It tests the selected commit on
+GitHub-hosted runners, then publishes and attests the tested Linux ARM64 image
+in GHCR. The commit SHA is the image tag, and the workflow summary shows the
+image digest. Deployment waits for those jobs and sends the verified digest to
+the Pi.
 
 ## GitHub and Tailscale setup
 
-1. Require the **backend tests**, **frontend tests**, **Deployment checks**,
-   and **ARM64 image smoke test** checks on master. Require changes through a
-   pull request.
+1. Require changes through a pull request. The test jobs run during manual
+   deployment, so remove any requirements for the former CI checks to pass
+   before merging.
 2. Make the Jeopardy GHCR package public after its first successful publication
    so the Pi can pull and verify it without a registry credential.
 3. Create a GitHub **production** environment that allows deployments only
@@ -62,12 +62,12 @@ Compose, the shared proxy, or secrets is an administrator task.
 
 ## Release procedure
 
-1. Wait for the master CI run to publish the image. Pick a time between games.
+1. Pick a time between games.
    For a release that migrates data, take and verify an off-Pi backup first
    using the [container backup instructions](containers.md#data-upgrades-and-backup).
-2. Run **Deploy Jeopardy** from master. Leave the commit field blank to deploy
-   the latest commit on master or supply a full commit SHA from CI to deploy
-   a specific build.
+2. Run **Deploy Jeopardy** from master. Leave the commit field blank to build,
+   test, and deploy the latest master commit. To redeploy a previously published
+   image, supply its full commit SHA.
 3. Check the workflow result and sign in to confirm the expected boards are
    present. The script checks health, the player page, Socket.IO, and the admin
    access gate. A failed health or route check restores the prior image, then
