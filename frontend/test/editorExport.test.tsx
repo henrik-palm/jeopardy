@@ -46,8 +46,11 @@ test('a board backup can be downloaded from the editor after opening it from the
     ));
     assert.equal(findButton('↓ Export'), undefined);
     assert.ok(findButton('Import'));
+    assert.match(document.getElementById('root')?.textContent ?? '', /Game Night Host Dashboard/);
+    assert.doesNotMatch(document.getElementById('root')?.textContent ?? '', /Signed in as/);
     assert.equal(document.querySelector('section h2')?.textContent, 'Shared boards');
     await act(async () => findButton('✏ Edit')!.click());
+    assert.equal(document.querySelector('[aria-controls="board-sharing"]'), null);
     await act(async () => findButton('↓ Export')!.click());
     assert.equal(downloadName, 'Spilaften 🎉.zip');
   } finally {

@@ -47,6 +47,7 @@ export default function Editor() {
   const [saveError, setSaveError] = useState('');
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState('');
+  const [sharingOpen, setSharingOpen] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [sharingError, setSharingError] = useState('');
   const [deleting, setDeleting] = useState(false);
@@ -275,6 +276,17 @@ export default function Editor() {
           onChange={e => setBoard({ ...board, name: e.target.value })}
           placeholder="Board name"
         />
+        {board.canShare && (
+          <button
+            type="button"
+            className="btn-ghost text-sm"
+            aria-expanded={sharingOpen}
+            aria-controls="board-sharing"
+            onClick={() => setSharingOpen(open => !open)}
+          >
+            Board sharing · {board.shared ? 'Shared' : 'Private'}
+          </button>
+        )}
         <div className="ml-auto flex flex-wrap gap-3 items-center">
           {saved && <span className="text-green-400 text-sm">✓ Saved</span>}
           <button
@@ -300,13 +312,20 @@ export default function Editor() {
       {exportError && <p role="alert" className="px-4 py-2 text-sm text-red-400">{exportError}</p>}
 
       {board.canShare && (
-        <label className="flex items-center gap-2 bg-gray-900 border-b border-gray-800 px-4 py-2 text-sm text-gray-300">
-          <input type="checkbox" checked={board.shared === true} disabled={sharing || deleting}
-            onChange={e => void changeSharing(e.target.checked)} />
-          Allow all signed-in hosts to find, edit, and host this board
-        </label>
+        <div id="board-sharing" hidden={!sharingOpen} className="bg-gray-900 border-b border-gray-800 px-4 py-3">
+          <label className="flex w-fit items-start gap-2 text-sm text-gray-300">
+            <input
+              type="checkbox"
+              className="mt-1"
+              checked={board.shared === true}
+              disabled={sharing || deleting}
+              onChange={e => void changeSharing(e.target.checked)}
+            />
+            Allow all signed-in hosts to find, edit, and host this board
+          </label>
+          {sharingError && <p role="alert" className="mt-2 text-sm text-red-400">{sharingError}</p>}
+        </div>
       )}
-      {sharingError && <p role="alert" className="px-4 py-2 text-sm text-red-400">{sharingError}</p>}
       {saveError && <p role="alert" className="px-4 py-2 text-sm text-red-400">{saveError}</p>}
 
       {/* Round tabs */}
