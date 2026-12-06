@@ -1,7 +1,7 @@
-export default function LobbyRulesScript({ initiallyOpen = true }: { initiallyOpen?: boolean }) {
+export default function LobbyRulesScript({ initiallyOpen = true, compact = false }: { initiallyOpen?: boolean; compact?: boolean }) {
   return (
-    <details open={initiallyOpen} className="rounded-xl border border-gray-700 bg-gray-900 p-5">
-      <summary className="cursor-pointer text-xl font-bold text-jeopardy-gold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-jeopardy-gold">
+    <details open={initiallyOpen} className={compact ? 'host-disclosure bg-gray-900' : 'rounded-xl border border-gray-700 bg-gray-900 p-5'}>
+      <summary className={compact ? 'font-bold' : 'cursor-pointer text-xl font-bold text-jeopardy-gold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-jeopardy-gold'}>
         Read rules
       </summary>
       <p className="mt-2 text-xs text-gray-400">Read aloud before starting the game.</p>
