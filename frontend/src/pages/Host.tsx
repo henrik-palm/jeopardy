@@ -518,9 +518,9 @@ function HostSession({ boardId }: { boardId: string }) {
                 setShowingPlayers(true);
               }}>Players &amp; scores</button>}
               {!lobby && <>
-                <div className="flex flex-wrap items-center gap-2">
-                  <a href={boardUrl} target="_blank" rel="noopener" className="host-touch-link btn-ghost text-sm py-1 px-3">📺 Board View</a>
-                  <button className="btn-ghost text-sm" disabled={!ready} onClick={() =>
+                <div className="grid grid-cols-2 gap-2">
+                  <a href={boardUrl} target="_blank" rel="noopener" className="btn-ghost inline-flex min-h-12 items-center justify-center px-2 text-center text-sm">📺 Board View</a>
+                  <button className="btn-ghost inline-flex min-h-12 items-center justify-center px-2 text-center text-sm" disabled={!ready} onClick={() =>
                     emitWhileReady(SOCKET_EVENTS.HOST_MEDIA_COMMAND, { mediaId: THEME_MEDIA_ID, action: 'play' })}>Play theme</button>
                 </div>
                 <ShareLink label="Projector board link" url={boardUrl} />
