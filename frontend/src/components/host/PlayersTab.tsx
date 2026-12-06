@@ -4,6 +4,24 @@ import type { GameState, Player } from '@shared/types';
 import { LIMITS } from '@shared/limits';
 import { formatScore } from '../../utils/format';
 
+type AddPlayerProps = {
+  addPlayerName: string;
+  onAddPlayerNameChange: (value: string) => void;
+  onAddPlayer: () => void;
+};
+
+export function AddPlayerControl({ id, addPlayerName, onAddPlayerNameChange, onAddPlayer }: AddPlayerProps & { id?: string }) {
+  return (
+    <div className="flex gap-2">
+      <input id={id} aria-label="Player name" className="input-field min-w-0 flex-1"
+        placeholder="Player name..." value={addPlayerName}
+        onChange={event => onAddPlayerNameChange(event.target.value)}
+        onKeyDown={event => event.key === 'Enter' && onAddPlayer()} />
+      <button type="button" className="btn-primary text-sm py-1 px-3" aria-label="Add player" onClick={onAddPlayer}>Add</button>
+    </div>
+  );
+}
+
 export default function PlayersTab({
   players,
   gameState,
@@ -33,9 +51,6 @@ export default function PlayersTab({
     showTestBuzzers: boolean;
     onAssignTeam: (playerId: string, teamId: string | null) => void;
   };
-  addPlayerName: string;
-  onAddPlayerNameChange: (v: string) => void;
-  onAddPlayer: () => void;
   renamingPlayerId: string | null;
   renameValue: string;
   onRenameValueChange: (v: string) => void;
@@ -45,7 +60,7 @@ export default function PlayersTab({
   onSaveRename: (playerId: string) => void;
   onAdjustScore: (playerId: string, delta: number) => void;
   onRemovePlayer: (playerId: string) => void;
-}) {
+} & AddPlayerProps) {
   const [showLiveTestBuzzers, setShowLiveTestBuzzers] = useState(false);
   const showTestBuzzers = lobbyControls?.showTestBuzzers ?? showLiveTestBuzzers;
   const [, tick] = useState(0);
@@ -58,17 +73,8 @@ export default function PlayersTab({
   const lobbyTeams = lobbyControls && teamMode ? gameState?.teams : undefined;
   return (
     <div className="space-y-3">
-      {!membershipLocked && <div className="flex gap-2">
-        <input
-          id={lobbyControls ? 'lobby-player-name' : undefined}
-          aria-label="Player name" className="input-field min-w-0 flex-1"
-          placeholder="Player name..."
-          value={addPlayerName}
-          onChange={e => onAddPlayerNameChange(e.target.value)}
-          onKeyDown={e => e.key === 'Enter' && onAddPlayer()}
-        />
-        <button className="btn-primary text-sm py-1 px-3" aria-label="Add player" onClick={onAddPlayer}>Add</button>
-      </div>}
+      {!lobbyControls && !membershipLocked && <AddPlayerControl addPlayerName={addPlayerName}
+        onAddPlayerNameChange={onAddPlayerNameChange} onAddPlayer={onAddPlayer} />}
       {!lobbyControls && gameState && roomCode && <div className="space-y-1">
         <label className="flex items-center gap-2 text-sm text-gray-300">
           <input type="checkbox" checked={showTestBuzzers} onChange={e => setShowLiveTestBuzzers(e.target.checked)} />
@@ -78,7 +84,7 @@ export default function PlayersTab({
       </div>}
       {players.length === 0 && (
         <p className="text-sm text-slate-300">{lobbyControls
-          ? 'Share the join link or add a player manually.'
+          ? 'Share the join link or add a player in Host tools.'
           : 'No players. Add some above or share the buzzer URL.'}</p>
       )}
       {players.map(player => {
