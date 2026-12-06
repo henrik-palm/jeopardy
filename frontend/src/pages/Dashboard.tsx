@@ -86,17 +86,17 @@ export default function Dashboard() {
   }
 
   return (
-    <div className="min-h-screen bg-jeopardy-dark p-6">
+    <div className="min-h-screen bg-jeopardy-dark p-4 sm:p-6">
       {/* Header */}
       <div className="max-w-5xl mx-auto">
-        <h1 className="text-5xl font-black text-center text-jeopardy-gold mb-2 tracking-widest" style={{ textShadow: '2px 2px 0 #000' }}>
+        <h1 className="text-4xl sm:text-5xl font-black text-center text-jeopardy-gold mb-2 tracking-widest" style={{ textShadow: '2px 2px 0 #000' }}>
           JEOPARDY!
         </h1>
         <p className="text-center text-gray-400 mb-8">{user ? `Signed in as ${user.name}` : 'Game Night Host Dashboard'}</p>
         {error && <p role="alert" className="text-center text-red-400 mb-4">{error}</p>}
         {games.length > 0 && <section className="mb-8">
           <h2 className="text-xl font-bold text-jeopardy-gold mb-3">My active games</h2>
-          <div className="flex gap-3 flex-wrap">{games.map(game => <button key={game.roomCode} className="btn-ghost"
+          <div className="flex gap-3 flex-wrap">{games.map(game => <button key={game.roomCode} className="btn-ghost min-h-12 max-w-full [overflow-wrap:anywhere]"
             onClick={() => navigate(`/host/${game.boardId}?room=${game.roomCode}`)}>
             Resume {boards.find(board => board.id === game.boardId)?.name ?? 'game'} · {game.roomCode} · {game.phase}
           </button>)}</div>
@@ -178,16 +178,24 @@ function BoardCard({
 }) {
   const updated = new Date(board.updatedAt).toLocaleDateString();
   return (
-    <div className="bg-gray-900 border-2 border-jeopardy-blue rounded-xl p-5 flex flex-col gap-3 hover:border-jeopardy-gold transition-colors">
+    <div className="bg-gray-900 border-2 border-jeopardy-blue rounded-xl p-4 sm:p-5 flex flex-col gap-3 hover:border-jeopardy-gold transition-colors">
       <div>
         <h3 className="text-xl font-bold text-white truncate">{board.name}</h3>
         <p className="text-gray-400 text-sm">Updated {updated}</p>
         <p className="text-gray-500 text-xs mt-1">{board.roundCount} round{board.roundCount === 1 ? '' : 's'}{board.hasFinal ? ' · Final ✓' : ''}{board.isOwner && board.shared ? ' · Shared' : ''}</p>
         {savedRoom && <p className="text-gray-400 text-sm mt-1">Saved room: {savedRoom}</p>}
       </div>
-      <div className="flex gap-2 flex-wrap">
-        <button className="btn-primary text-sm py-1 px-3" onClick={onHost}>{savedRoom ? '▶ Resume game' : '▶ Host'}</button>
-        <button className="btn-ghost text-sm py-1 px-3" onClick={onEdit}>✏ Edit</button>
+      <div className="mt-auto grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-3">
+        <button type="button"
+          className="btn-primary min-h-12 px-2 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-jeopardy-gold"
+          aria-label={savedRoom ? `Resume game on ${board.name}` : `Host ${board.name}`} onClick={onHost}>
+          <span aria-hidden="true">▶</span> {savedRoom ? 'Resume game' : 'Host'}
+        </button>
+        <button type="button"
+          className="btn-ghost min-h-12 px-2 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-jeopardy-gold"
+          aria-label={`Edit ${board.name}`} onClick={onEdit}>
+          <span aria-hidden="true">✏</span> Edit
+        </button>
       </div>
     </div>
   );
