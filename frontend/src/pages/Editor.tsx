@@ -1,5 +1,5 @@
 import { newId } from '../utils/id';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import type { EditableBoard, Category, Question, FinalJeopardyBoard, Round } from '@shared/types';
 import FinalJeopardyEditor from '../components/final/FinalJeopardyEditor';
@@ -33,9 +33,13 @@ export default function Editor() {
   const [saveError, setSaveError] = useState('');
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState('');
-  const [sharingOpen, setSharingOpen] = useState(false);
+  const boardActions = useRef<HTMLDetailsElement>(null);
+  const boardActionsTrigger = useRef<HTMLElement>(null);
+  const accessDialog = useRef<HTMLDialogElement>(null);
+  const [draftShared, setDraftShared] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [sharingError, setSharingError] = useState('');
+  const [sharingNotice, setSharingNotice] = useState('');
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
   const [editingQuestion, setEditingQuestion] = useState<{ catIdx: number; qIdx: number } | null>(null);
@@ -46,6 +50,12 @@ export default function Editor() {
       .then(r => { if (!r.ok) throw new Error('Board unavailable'); return r.json(); })
       .then(setBoard).catch(error => setLoadError(error.message));
   }, [boardId]);
+
+  useEffect(() => {
+    if (!sharingNotice) return;
+    const timer = window.setTimeout(() => setSharingNotice(''), 4000);
+    return () => window.clearTimeout(timer);
+  }, [sharingNotice]);
 
   async function save(b: EditableBoard) {
     if (saving || deleting) return;
@@ -78,19 +88,31 @@ export default function Editor() {
 
   const round = board.rounds[roundIdx] ?? board.rounds[0];
 
-  async function changeSharing(shared: boolean) {
-    if (!board || sharing || deleting) return;
+  const shared = board.shared === true;
+
+  function openAccessDialog() {
+    setDraftShared(shared);
+    setSharingError('');
+    setSharingNotice('');
+    boardActions.current?.removeAttribute('open');
+    accessDialog.current?.showModal();
+  }
+
+  async function saveAccess() {
+    if (!board?.canShare || sharing || deleting || draftShared === shared) return;
     setSharing(true);
     setSharingError('');
     try {
       const res = await hostFetch(`${API}/boards/${board.id}/sharing`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ shared }),
+        body: JSON.stringify({ shared: draftShared }),
       });
       if (!res.ok) throw new Error('Could not change board sharing. Please try again.');
-      const updated = await res.json();
+      const updated: { shared: boolean } = await res.json();
       setBoard(current => current?.id === board.id ? { ...current, shared: updated.shared } : current);
+      accessDialog.current?.close();
+      setSharingNotice(updated.shared ? 'Board shared with hosts' : 'Board is now private');
     } catch (error) {
       setSharingError((error as Error).message);
     } finally {
@@ -249,23 +271,53 @@ export default function Editor() {
       {/* Top bar */}
       <div className="bg-gray-900 border-b border-gray-700 px-4 py-3 flex flex-wrap items-center gap-4">
         <button onClick={() => navigate('/')} className="text-gray-400 hover:text-white">← Back</button>
-        <input
-          className="input-field max-w-sm text-lg font-bold"
-          value={board.name}
-          onChange={e => setBoard({ ...board, name: e.target.value })}
-          placeholder="Board name"
-        />
-        {board.canShare && (
-          <button
-            type="button"
-            className="btn-ghost text-sm"
-            aria-expanded={sharingOpen}
-            aria-controls="board-sharing"
-            onClick={() => setSharingOpen(open => !open)}
-          >
-            Board sharing · {board.shared ? 'Shared' : 'Private'}
-          </button>
-        )}
+        <div className="flex min-w-0 flex-1 basis-44 items-start gap-2 sm:max-w-sm">
+          <div className="min-w-0 flex-1">
+            <input
+              aria-label="Board name"
+              className="input-field text-lg font-bold"
+              value={board.name}
+              onChange={e => setBoard({ ...board, name: e.target.value })}
+              placeholder="Board name"
+            />
+            {(board.canShare || shared) && (
+              <p className="mt-1 text-sm text-gray-300">{shared ? 'Shared with hosts' : 'Private'}</p>
+            )}
+          </div>
+          {board.canShare && (
+            <details
+              ref={boardActions}
+              className="relative shrink-0"
+              onBlur={event => {
+                if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+              }}
+              onKeyDown={event => {
+                if (event.key !== 'Escape' || !event.currentTarget.open) return;
+                event.currentTarget.open = false;
+                boardActionsTrigger.current?.focus();
+              }}
+            >
+              <summary
+                ref={boardActionsTrigger}
+                aria-label="Board actions"
+                className="grid h-11 w-11 cursor-pointer list-none place-items-center rounded border border-gray-600 text-xl text-gray-200 hover:bg-gray-800 [&::-webkit-details-marker]:hidden"
+              >
+                <span aria-hidden="true">⋯</span>
+              </summary>
+              <div className="absolute right-0 z-10 mt-1 w-44 rounded-lg border border-gray-600 bg-gray-900 p-1 shadow-xl">
+                <button
+                  type="button"
+                  aria-haspopup="dialog"
+                  className="min-h-11 w-full rounded px-3 text-left text-sm text-white hover:bg-gray-800 disabled:opacity-50"
+                  disabled={deleting}
+                  onClick={openAccessDialog}
+                >
+                  Manage access
+                </button>
+              </div>
+            </details>
+          )}
+        </div>
         <div className="ml-auto flex flex-wrap gap-3 items-center">
           {saved && <span className="text-green-400 text-sm">✓ Saved</span>}
           <button
@@ -291,19 +343,57 @@ export default function Editor() {
       {exportError && <p role="alert" className="px-4 py-2 text-sm text-red-400">{exportError}</p>}
 
       {board.canShare && (
-        <div id="board-sharing" hidden={!sharingOpen} className="bg-gray-900 border-b border-gray-800 px-4 py-3">
-          <label className="flex w-fit items-start gap-2 text-sm text-gray-300">
-            <input
-              type="checkbox"
-              className="mt-1"
-              checked={board.shared === true}
-              disabled={sharing || deleting}
-              onChange={e => void changeSharing(e.target.checked)}
-            />
-            Allow all signed-in hosts to find, edit, and host this board
-          </label>
-          {sharingError && <p role="alert" className="mt-2 text-sm text-red-400">{sharingError}</p>}
-        </div>
+        <>
+          <dialog
+            ref={accessDialog}
+            aria-labelledby="board-access-title"
+            className="m-auto w-[calc(100%-2rem)] max-w-md rounded-xl border border-gray-600 bg-gray-900 p-5 text-white shadow-xl backdrop:bg-black/70"
+            onCancel={event => { if (sharing) event.preventDefault(); }}
+            onClose={() => boardActionsTrigger.current?.focus()}
+          >
+            <h2 id="board-access-title" className="text-xl font-bold">Manage access</h2>
+            <form className="mt-4" onSubmit={event => {
+              event.preventDefault();
+              void saveAccess();
+            }}>
+              <fieldset disabled={sharing || deleting} className="space-y-2">
+                <legend className="mb-2 text-sm text-gray-300">Who can access this board?</legend>
+                <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-gray-700 p-3 has-[:checked]:border-jeopardy-gold">
+                  <input type="radio" name="board-access" className="mt-1 accent-jeopardy-gold"
+                    aria-labelledby="access-private-label" aria-describedby="access-private-description"
+                    checked={!draftShared} onChange={() => setDraftShared(false)} />
+                  <span>
+                    <span id="access-private-label" className="block font-bold">Only me</span>
+                    <span id="access-private-description" className="block text-sm text-gray-300">The board is private to you.</span>
+                  </span>
+                </label>
+                <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-gray-700 p-3 has-[:checked]:border-jeopardy-gold">
+                  <input type="radio" name="board-access" className="mt-1 accent-jeopardy-gold"
+                    aria-labelledby="access-shared-label" aria-describedby="access-shared-description"
+                    checked={draftShared} onChange={() => setDraftShared(true)} />
+                  <span>
+                    <span id="access-shared-label" className="block font-bold">All signed-in hosts</span>
+                    <span id="access-shared-description" className="block text-sm text-gray-300">
+                      Other hosts can find it under Shared boards, edit it, and host games with it.
+                    </span>
+                  </span>
+                </label>
+              </fieldset>
+              {sharingError && <p role="alert" className="mt-3 text-sm text-red-400">{sharingError}</p>}
+              <div className="mt-5 flex flex-wrap justify-end gap-2">
+                <button type="button" className="btn-ghost" disabled={sharing}
+                  onClick={() => accessDialog.current?.close()}>Cancel</button>
+                <button type="submit" className="btn-primary disabled:opacity-50"
+                  disabled={draftShared === shared || sharing || deleting}>
+                  {sharing ? 'Saving access…' : 'Save access'}
+                </button>
+              </div>
+            </form>
+          </dialog>
+          <div role="status" className="pointer-events-none fixed inset-x-4 bottom-4 z-20 flex justify-center">
+            {sharingNotice && <p className="rounded-lg border border-gray-600 bg-gray-900 px-4 py-2 text-sm text-white shadow-xl">{sharingNotice}</p>}
+          </div>
+        </>
       )}
       {saveError && <p role="alert" className="px-4 py-2 text-sm text-red-400">{saveError}</p>}
 
