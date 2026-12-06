@@ -1,0 +1,10 @@
+services:
+  app:
+    image: ${JEOPARDY_IMAGE:?Set the verified Jeopardy image}
+    cpus: 1
+    pids_limit: 128
+
+volumes:
+  jeopardy_data:
+    name: jeopardy-isolated-mrpe6c7z_jeopardy_data
+    external: true
