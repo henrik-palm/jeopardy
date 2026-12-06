@@ -235,6 +235,17 @@ test('board lobby, host readiness and phones follow the explicit start transitio
     assert.equal(emitted.at(-1), E.HOST_START);
     assert.match(document.body.textContent!, /Test category/);
     assert.equal(document.querySelector('[aria-label="Lobby setup"]'), null);
+    const liveMenu = document.querySelector<HTMLDetailsElement>('.host-menu')!;
+    liveMenu.open = true;
+    const liveToggleLabel = [...liveMenu.querySelectorAll('label')].find(label => label.textContent?.trim() === 'Show test buzzers')!;
+    const liveToggle = liveToggleLabel.querySelector('input')!;
+    const testBuzzer = () => document.querySelector('[aria-label="Test buzzer for Alice"]');
+    assert.equal(liveToggle.checked, false);
+    assert.equal(testBuzzer(), null);
+    await act(async () => liveToggle.click());
+    assert.ok(testBuzzer()?.closest('[aria-label="Game information"]'));
+    await act(async () => liveToggle.click());
+    assert.equal(testBuzzer(), null);
     await mount(`/board/${room}`, '/board/:roomCode', <BoardView />);
     await broadcast();
     assert.match(document.body.textContent!, /Test category/);

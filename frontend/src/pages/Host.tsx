@@ -56,6 +56,7 @@ function HostSession({ boardId }: { boardId: string }) {
   const gameMenu = useRef<HTMLDetailsElement>(null);
   const [browsing, setBrowsing] = useState(false);
   const [showingPlayers, setShowingPlayers] = useState(false);
+  const [showTestBuzzers, setShowTestBuzzers] = useState(false);
   const [connection, setConnection] = useState<'disconnected' | 'syncing' | 'ready' | 'closed'>('disconnected');
   const ready = connection === 'ready';
   const [commandPending, setCommandPending] = useState(false);
@@ -107,6 +108,7 @@ function HostSession({ boardId }: { boardId: string }) {
     function receiveState(state: GameState) {
       if (state.roomCode !== savedRoom) return;
       setGameState(state);
+      if (state.phase !== 'playing') setShowTestBuzzers(false);
     }
     function receiveError({ message }: { message: string }) { setHostError(message); }
     function roomEnded({ roomCode: endedRoom }: { roomCode: string }) {
@@ -129,6 +131,7 @@ function HostSession({ boardId }: { boardId: string }) {
       setHostError('');
       saveHostRoom(boardId, rc);
       setGameState(state);
+      if (!resumed || state.phase !== 'playing') setShowTestBuzzers(false);
       if (!resumed) {
         clearLog();
         addLog({ type: 'open', msg: 'Game session started' });
@@ -526,6 +529,16 @@ function HostSession({ boardId }: { boardId: string }) {
               </>}
               {!lobby && !finished && <LobbyRulesScript initiallyOpen={false} />}
               <fieldset disabled={!ready} className="min-w-0 space-y-2 border-t border-slate-700 pt-3">
+                {!lobby && !finished && <div>
+                  <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm">
+                    <input type="checkbox" checked={showTestBuzzers} onChange={event => setShowTestBuzzers(event.target.checked)}
+                      aria-describedby={showTestBuzzers ? 'live-test-buzzers-help' : undefined} />
+                    Show test buzzers
+                  </label>
+                  {showTestBuzzers && <p id="live-test-buzzers-help" className="text-xs text-gray-400">
+                    Simulated buzzes affect game stats and scoring.
+                  </p>}
+                </div>}
                 <label className="flex items-center justify-between gap-2 text-sm">
                   Early-buzz lockout
                   <select className="input-field w-auto text-sm" value={gameState.settings.lockoutMs} onChange={event => setLockout(Number(event.target.value))}>
@@ -605,7 +618,7 @@ function HostSession({ boardId }: { boardId: string }) {
               </div>
               <div className="p-3">
                 {tab === 'players' && <fieldset disabled={commandsDisabled} className="min-w-0">
-                  <TeamsPanel gameState={gameState} roomCode={roomCode} /><PlayersTab {...playersProps} />
+                  <TeamsPanel gameState={gameState} roomCode={roomCode} /><PlayersTab {...playersProps} showTestBuzzers={showTestBuzzers} />
                 </fieldset>}
                 {tab === 'log' && <LogTab gameLog={gameLog} onClearLog={clearLog} />}
                 {tab === 'stats' && <StatsTab playerStats={playerStats} answeredQuestionsCount={gameState.answeredQuestions.length} gameLog={gameLog} />}

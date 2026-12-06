@@ -37,7 +37,7 @@ export default function HostLobby({
   boardUrl: string;
   buzzUrl: string;
   qrUrl: string;
-  playersProps: Omit<ComponentProps<typeof PlayersTab>, 'lobbyControls'>;
+  playersProps: Omit<ComponentProps<typeof PlayersTab>, 'lobbyControls' | 'showTestBuzzers'>;
   onPractice: (action: 'open' | 'reset') => void;
   onPlayTheme: () => void;
 }) {
@@ -134,8 +134,7 @@ export default function HostLobby({
             <h2 id="lobby-roster-title" className="text-lg font-bold">
               Players <span className="ml-1 text-sm font-normal text-slate-300">{gameState.players.length} joined</span>
             </h2>
-            <PlayersTab {...playersProps} lobbyControls={{
-              showTestBuzzers,
+            <PlayersTab {...playersProps} showTestBuzzers={showTestBuzzers} lobbyControls={{
               onAssignTeam: (playerId, teamId) => updateSetup(E.HOST_ASSIGN_TEAM, { playerId, teamId }),
             }} />
             {setupError && <p role="alert" className="text-sm text-red-300">{setupError}</p>}
