@@ -8,7 +8,6 @@ const API = '/api';
 type OwnedGame = { roomCode: string; boardId: string; phase: string };
 
 export default function Dashboard() {
-  const [user, setUser] = useState<{ name: string } | null>(null);
   const [games, setGames] = useState<OwnedGame[]>([]);
   const [error, setError] = useState('');
   const [boards, setBoards] = useState<BoardSummary[]>([]);
@@ -25,7 +24,6 @@ export default function Dashboard() {
       const auth = await hostFetch(`${API}/host-auth`);
       if (!auth.ok) throw new Error('Sign in to your host account to continue.');
       const account = await auth.json();
-      setUser(account.user);
       setGames(account.games ?? []);
       const res = await hostFetch(`${API}/boards`);
       if (!res.ok) throw new Error('Could not load boards.');
@@ -92,7 +90,7 @@ export default function Dashboard() {
         <h1 className="text-4xl sm:text-5xl font-black text-center text-jeopardy-gold mb-2 tracking-widest" style={{ textShadow: '2px 2px 0 #000' }}>
           JEOPARDY!
         </h1>
-        <p className="text-center text-gray-400 mb-8">{user ? `Signed in as ${user.name}` : 'Game Night Host Dashboard'}</p>
+        <p className="text-center text-gray-400 mb-8">Game Night Host Dashboard</p>
         {error && <p role="alert" className="text-center text-red-400 mb-4">{error}</p>}
         {games.length > 0 && <section className="mb-8">
           <h2 className="text-xl font-bold text-jeopardy-gold mb-3">My active games</h2>

@@ -45,12 +45,22 @@ test('board owners can change sharing and delete the board with confirmation', a
         </Routes>
       </MemoryRouter>
     ));
-    const sharing = document.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    const sharingButton = document.querySelector<HTMLButtonElement>('[aria-controls="board-sharing"]')!;
+    const sharingPanel = document.getElementById('board-sharing')!;
+    assert.equal(sharingButton.textContent?.trim(), 'Board sharing · Private');
+    assert.equal(sharingPanel.hidden, true);
+    await act(async () => sharingButton.click());
+    assert.equal(sharingButton.getAttribute('aria-expanded'), 'true');
+    assert.equal(sharingPanel.hidden, false);
+    const sharing = sharingPanel.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
     assert.equal(sharing.checked, false);
     await act(async () => sharing.click());
     assert.equal(sharing.checked, true);
+    assert.equal(sharingButton.textContent?.trim(), 'Board sharing · Shared');
     await act(async () => sharing.click());
     assert.equal(sharing.checked, false);
+    await act(async () => sharingButton.click());
+    assert.equal(sharingPanel.hidden, true);
     await act(async () => deleteButton().click());
     assert.equal(deletes, 0);
     confirmed = true;
