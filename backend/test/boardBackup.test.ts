@@ -4,7 +4,9 @@ import { mkdtemp, readFile, readdir, rename, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import express from 'express';
+import { BACKUP_CHUNK_BYTES, MAX_BACKUP_BYTES } from '../src/shared/limits.js';
 import type { Board } from '../src/types.js';
 
 test('board backups restore a complete playable copy and reject damaged archives', async t => {
@@ -38,18 +40,18 @@ test('board backups restore a complete playable copy and reject damaged archives
   const base = `http://127.0.0.1:${address.port}`;
   const headers = { 'X-Host-Passcode': passcode };
 
-  async function upload(type: string, bytes: string): Promise<string> {
+  async function upload(type: string, bytes: string, auth: HeadersInit = headers): Promise<string> {
     const form = new FormData();
     form.append('file', new Blob([bytes], { type }), 'media');
-    const response = await fetch(`${base}/uploads/upload`, { method: 'POST', headers, body: form });
+    const response = await fetch(`${base}/uploads/upload`, { method: 'POST', headers: auth, body: form });
     assert.equal(response.status, 200);
     return (await response.json()).url;
   }
 
-  async function createBoard(payload: unknown): Promise<Board> {
+  async function createBoard(payload: unknown, auth: Record<string, string> = headers): Promise<Board> {
     const response = await fetch(`${base}/boards`, {
       method: 'POST',
-      headers: { ...headers, 'Content-Type': 'application/json' },
+      headers: { ...auth, 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
     assert.equal(response.status, 201);
@@ -154,4 +156,61 @@ test('board backups restore a complete playable copy and reject damaged archives
   assert.equal(mediaOwner.ownerId, bobCopy.ownerId);
   assert.equal((await fetch(`${base}/uploads/${filename}`, { method: 'DELETE', headers: sso('alice') })).status, 404);
   assert.equal((await fetch(`${base}/uploads/${filename}`, { method: 'DELETE', headers: sso('bob') })).status, 204);
+
+  const bigVideoBytes = 'a'.repeat(BACKUP_CHUNK_BYTES);
+  const bigVideo = await upload('video/mp4', bigVideoBytes, sso('bob'));
+  const bigBoard = await createBoard({
+    name: 'Large backup',
+    finalJeopardy: { ...finalJeopardy, mediaUrl: bigVideo, clueAudioUrl: undefined, responseMediaUrl: undefined },
+  }, sso('bob'));
+  const bigExport = await fetch(`${base}/boards/${bigBoard.id}/backup`, { headers: sso('bob') });
+  assert.equal(bigExport.status, 200);
+  const bigBackup = await bigExport.blob();
+  assert.ok(bigBackup.size > BACKUP_CHUNK_BYTES);
+
+  const uploads = `${base}/boards/import/uploads`;
+  const start = (size: number) => fetch(uploads, {
+    method: 'POST',
+    headers: { ...sso('bob'), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ size }),
+  });
+  assert.equal((await start(MAX_BACKUP_BYTES + 1)).status, 413);
+  const started = await start(bigBackup.size);
+  assert.equal(started.status, 201);
+  const { id: uploadId } = await started.json();
+  const uploadUrl = `${uploads}/${uploadId}`;
+  const putChunk = (index: number, body: Blob, subject = 'bob') => fetch(`${uploadUrl}/chunks/${index}`, {
+    method: 'PUT',
+    headers: { ...sso(subject), 'Content-Type': 'application/octet-stream' },
+    body,
+  });
+  const finish = () => fetch(`${uploadUrl}/finish`, { method: 'POST', headers: sso('bob') });
+  const first = bigBackup.slice(0, BACKUP_CHUNK_BYTES);
+  const last = bigBackup.slice(BACKUP_CHUNK_BYTES);
+  assert.equal((await putChunk(0, first.slice(0, 1), 'alice')).status, 404);
+  assert.equal((await putChunk(0, first.slice(0, 1))).status, 400);
+  assert.equal((await putChunk(1, last)).status, 409);
+  assert.equal((await finish()).status, 409);
+  assert.equal((await putChunk(0, first)).status, 204);
+  assert.equal((await putChunk(0, first)).status, 204);
+  assert.equal((await putChunk(1, last)).status, 204);
+  assert.equal((await finish()).status, 202);
+
+  let result;
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const status = await fetch(uploadUrl, { headers: sso('bob') });
+    assert.equal(status.status, 200);
+    result = await status.json();
+    if (result.status !== 'importing') break;
+    await delay(50);
+  }
+  assert.equal(result?.status, 'complete', JSON.stringify(result));
+  assert.deepEqual(await (await finish()).json(), result, 'repeating finish returns the same board');
+  assert.equal((await fetch(uploadUrl, { headers: sso('alice') })).status, 404);
+  const restored = await (await fetch(`${base}/boards/${result.boardId}`, { headers: sso('bob') })).json() as Board;
+  assert.equal(restored.ownerId, bobCopy.ownerId);
+  assert.equal(restored.name, bigBoard.name);
+  const restoredVideo = await fetch(`${base}${restored.finalJeopardy!.mediaUrl}`);
+  assert.equal(restoredVideo.status, 200);
+  assert.ok(await restoredVideo.text() === bigVideoBytes, 'restored video matches the exported bytes');
 });

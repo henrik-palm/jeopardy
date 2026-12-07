@@ -10,6 +10,7 @@ import { getHostUser } from './middleware/adminAuth.js';
 import { listOwnedSessions } from './socket/gameManager.js';
 import { requireHostPasscode } from './middleware/requireHostPasscode.js';
 import boardsRouter from './routes/boards.js';
+import { prepareBoardUploadDirectory } from './routes/boardImports.js';
 import mediaRouter from './routes/media.js';
 import { registerSocketHandlers } from './socket/socketHandler.js';
 import { CONTENT_TYPE_BY_EXT } from './mediaTypes.js';
@@ -21,6 +22,7 @@ const DATA_DIR = process.env.DATA_DIR ?? './data';
 
 const app = express();
 const httpServer = createServer(app);
+void prepareBoardUploadDirectory().catch(error => console.error('Could not prepare board upload directory:', error));
 
 const io = new Server(httpServer, {
   cors: { origin: '*', methods: ['GET', 'POST'] },

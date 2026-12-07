@@ -13,3 +13,4 @@ export const LIMITS = {
 export const MAX_BOARD_JSON_BYTES = 10 * 1024 * 1024;
 export const MAX_BACKUP_CONTENT_BYTES = 2 * 1024 ** 3;
 export const MAX_BACKUP_BYTES = MAX_BACKUP_CONTENT_BYTES + 16 * 1024 * 1024;
+export const BACKUP_CHUNK_BYTES = 16 * 1024 * 1024;
