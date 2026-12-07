@@ -64,6 +64,43 @@ test('clue recording uploads, previews, saves and removes independently of clue 
   }
 });
 
+test('audio-end buzzer setting can be saved, reopened and disabled in the editor', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost' });
+  const old = { window: globalThis.window, document: globalThis.document, fetch: globalThis.fetch };
+  Object.assign(globalThis, { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true });
+  let board = { id: 'board', name: 'Audio', rounds: [{ id: 'r', pointValues: [100], categories: [{ id: 'c', name: 'Songs', questions: [
+    { id: 'q', value: 100, clue: 'Next line', response: 'Answer', mediaType: 'audio', mediaUrl: '/music.m4a' },
+  ] }] }] } as Board;
+  globalThis.fetch = async (_input, init) => {
+    if (init?.method === 'PUT') board = JSON.parse(init.body as string);
+    return new Response(JSON.stringify(board));
+  };
+  let root = createRoot(document.getElementById('root')!);
+  const open = async () => {
+    await act(async () => root.render(<MemoryRouter initialEntries={['/edit/board']}><Routes><Route path="/edit/:boardId" element={<Editor />} /></Routes></MemoryRouter>));
+    await act(async () => document.querySelector<HTMLButtonElement>('tbody button')!.click());
+  };
+  const checkbox = () => [...document.querySelectorAll('label')].find(label => label.textContent?.includes('Open buzzers when audio ends'))!.querySelector<HTMLInputElement>('input')!;
+  const save = () => act(async () => [...document.querySelectorAll('button')].find(button => button.textContent === 'Save')!.click());
+  try {
+    await open();
+    assert.equal(checkbox().checked, false);
+    await act(async () => checkbox().click());
+    await save();
+    assert.equal(board.rounds[0].categories[0].questions[0].openBuzzersAfterAudio, true);
+    await act(async () => root.unmount());
+    root = createRoot(document.getElementById('root')!);
+    await open();
+    assert.equal(checkbox().checked, true);
+    await act(async () => checkbox().click());
+    await save();
+    assert.equal(board.rounds[0].categories[0].questions[0].openBuzzersAfterAudio, false);
+  } finally {
+    await act(async () => root.unmount()); dom.window.close(); Object.assign(globalThis, old);
+  }
+});
+
 for (const isDailyDouble of [false, true]) {
   test(`${isDailyDouble ? 'Daily Double' : 'Regular clue'} recording waits through blocked playback and pauses, reports actual ending, and never replays a completed reading`, async () => {
     const testDir = dirname(fileURLToPath(import.meta.url));
@@ -135,6 +172,83 @@ for (const isDailyDouble of [false, true]) {
     }
   });
 
+}
+
+for (const narration of [false, true]) {
+  test(`gated audio ${narration ? 'after narration' : 'without narration'} waits for actual ending and stays stopped after completion`, async () => {
+    const testDir = dirname(fileURLToPath(import.meta.url));
+    const tempDir = await mkdtemp(join(testDir, '.audio-gate-'));
+    const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost' });
+    const old = { window: globalThis.window, document: globalThis.document };
+    Object.assign(globalThis, { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true });
+    const sent: any[] = [];
+    (globalThis as any).__audioGateSocket = { emit: (event: string, payload: unknown) => sent.push({ event, payload }) };
+    await build({
+      entryPoints: [join(testDir, '../src/components/shared/QuestionClueMedia.tsx')], outfile: join(tempDir, 'media.mjs'),
+      bundle: true, platform: 'node', format: 'esm', packages: 'external', jsx: 'automatic', tsconfig: join(testDir, '../tsconfig.json'),
+      plugins: [{ name: 'socket', setup(builder) {
+        builder.onResolve({ filter: /\/socket$/ }, () => ({ path: 'socket', namespace: 'test' }));
+        builder.onLoad({ filter: /.*/, namespace: 'test' }, () => ({ contents: 'export const socket = globalThis.__audioGateSocket;', loader: 'js' }));
+      } }],
+    });
+    const { default: Media } = await import(pathToFileURL(join(tempDir, 'media.mjs')).href);
+    let root = createRoot(document.getElementById('root')!);
+    let blocked = true;
+    const plays: string[] = [];
+    const pauses: string[] = [];
+    dom.window.HTMLMediaElement.prototype.play = async function () {
+      plays.push(this.getAttribute('src')!);
+      if (blocked) throw new Error('Autoplay blocked');
+    };
+    dom.window.HTMLMediaElement.prototype.pause = function () { pauses.push(this.getAttribute('src')!); };
+    const question: Question = { id: 'song', value: 100, clue: 'Next line', response: 'Answer',
+      mediaType: 'audio', mediaUrl: '/music.m4a', responseMediaType: 'audio', responseMediaUrl: '/answer.m4a',
+      openBuzzersAfterAudio: true, clueAudioUrl: narration ? '/reading.mp3' : undefined };
+    const state = { phase: 'playing', clueVisible: true, clueAudioPlaybackId: 'playback-1',
+      clueRecordingId: narration ? 'reading-1' : null } as GameState;
+    const render = () => act(async () => root.render(<Media question={question} gameState={{ ...state }} roomCode="ROOM" />));
+    try {
+      await render();
+      assert.deepEqual(plays, [narration ? '/reading.mp3' : '/music.m4a']);
+      assert.match(document.querySelector('[role=alert]')!.textContent!, /Press play/);
+      blocked = false;
+      if (narration) {
+        const recording = document.querySelector('audio[aria-label="Clue recording"]')!;
+        await act(async () => recording.dispatchEvent(new dom.window.Event('ended')));
+        assert.equal(sent[0].event, E.HOST_CLUE_RECORDING_ENDED);
+        state.clueRecordingId = null;
+        await render();
+      }
+      const clip = document.querySelector('audio[aria-label="Clue audio"]')!;
+      const count = sent.length;
+      await act(async () => clip.dispatchEvent(new dom.window.Event('pause')));
+      await act(async () => clip.dispatchEvent(new dom.window.Event('error')));
+      assert.match(document.querySelector('[role=alert]')!.textContent!, /could not be played/);
+      assert.equal(sent.length, count, 'pauses and errors never open buzzers');
+      await act(async () => clip.dispatchEvent(new dom.window.Event('ended')));
+      assert.deepEqual(sent.at(-1), { event: E.HOST_CLUE_AUDIO_ENDED, payload: { roomCode: 'ROOM', questionId: 'song', playbackId: 'playback-1' } });
+      state.clueAudioPlaybackId = null;
+      await render();
+      assert.equal(pauses.at(-1), '/music.m4a');
+      const afterComplete = sent.length;
+      await act(async () => clip.dispatchEvent(new dom.window.Event('ended')));
+      assert.equal(sent.length, afterComplete, 'completed or skipped playback cannot open buzzers again');
+      state.responseVisible = true;
+      await render();
+      assert.equal(document.querySelector('audio'), null, 'answer media replaces the clue and has no completion handler here');
+      state.responseVisible = false;
+      await act(async () => root.unmount());
+      plays.length = 0;
+      root = createRoot(document.getElementById('root')!);
+      await render();
+      assert.equal(plays.length, 0, 'refresh must not autoplay completed audio');
+    } finally {
+      await act(async () => root.unmount());
+      dom.window.close(); Object.assign(globalThis, old);
+      delete (globalThis as any).__audioGateSocket;
+      await rm(tempDir, { recursive: true, force: true });
+    }
+  });
 }
 
 test('Final Jeopardy recording uploads, persists when reopened and removes independently of other media', async () => {

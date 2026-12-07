@@ -5,11 +5,12 @@ import { sessions } from './state.js';
 
 // ── Daily Double wagering ───────────────────────────────────────────────────
 
-export function revealDailyDouble(roomCode: string, hasRecording = false): boolean {
+export function revealDailyDouble(roomCode: string, hasRecording = false, waitForAudio = false): boolean {
   const session = sessions.get(roomCode);
   if (!session || session.phase === 'finished' || session.dailyDouble?.stage !== 'ready' || session.dailyDouble.wager == null || session.dailyDoubleRevealed) return false;
   session.dailyDoubleRevealed = true;
   session.clueRecordingId = hasRecording ? randomUUID() : null;
+  session.clueAudioPlaybackId = waitForAudio ? randomUUID() : null;
   return true;
 }
 

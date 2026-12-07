@@ -93,11 +93,12 @@ test('stdio board tools preserve access checks, versioned saves, and backup medi
   const read = await client.callTool({ name: 'get_board', arguments: { boardId } });
   const board = read.structuredContent?.board as EditableBoard;
   const questionId = board.rounds[0].categories[0].questions[0].id;
-  const edit = { boardId, questionId, updatedAt: board.updatedAt, changes: { response: 'What is Mars?', isDailyDouble: true } };
+  const edit = { boardId, questionId, updatedAt: board.updatedAt, changes: { response: 'What is Mars?', isDailyDouble: true, openBuzzersAfterAudio: true } };
   const updated = await client.callTool({ name: 'update_clue', arguments: edit });
   assert.equal(updated.isError, undefined);
   assert.notEqual(updated.structuredContent?.updatedAt, board.updatedAt);
   const saved = (await storage.getBoard(boardId))!;
+  assert.equal(saved.rounds[0].categories[0].questions[0].openBuzzersAfterAudio, true);
   assert.deepEqual(saved.rounds[0].categories[0].questions[0], { ...categories[0].questions[0], ...edit.changes });
   assert.deepEqual(saved.finalJeopardy, board.finalJeopardy);
 

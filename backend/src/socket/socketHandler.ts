@@ -294,6 +294,9 @@ export function registerSocketHandlers(io: Server) {
 
     onHost(socket, SOCKET_EVENTS.HOST_DD_START_TIMER, ({ roomCode }: { roomCode: string }, ack) => {
       if (!gm.startDailyDoubleTimer(roomCode)) return ack?.(hostActionUnavailable);
+      const session = gm.getSession(roomCode)!;
+      session.clueRecordingId = null;
+      session.clueAudioPlaybackId = null;
       io.to(roomCode).emit(SOCKET_EVENTS.GAME_STATE, gm.getSession(roomCode));
       ack?.({ ok: true });
     });
@@ -394,7 +397,8 @@ export function registerSocketHandlers(io: Server) {
       if (!isCurrent() || gm.getSession(roomCode) !== session || session.activeQuestionId !== questionId) return ack?.(hostStageChanged);
       const question = board?.rounds[session.currentRoundIndex]?.categories
         .flatMap(category => category.questions).find(question => question.id === questionId);
-      if (!gm.revealDailyDouble(roomCode, !!question?.clueAudioUrl)) return ack?.(hostActionUnavailable);
+      if (!gm.revealDailyDouble(roomCode, !!question?.clueAudioUrl,
+        !!question?.openBuzzersAfterAudio && question.mediaType === 'audio' && !!question.mediaUrl)) return ack?.(hostActionUnavailable);
       io.to(roomCode).emit(SOCKET_EVENTS.GAME_STATE, gm.getSession(roomCode));
       ack?.({ ok: true });
     });
@@ -408,7 +412,7 @@ export function registerSocketHandlers(io: Server) {
       if (!isCurrent() || gm.getSession(roomCode) !== session || session.activeQuestionId !== questionId) return ack?.(hostStageChanged);
       const question = board?.rounds[session.currentRoundIndex]?.categories
         .flatMap(category => category.questions).find(question => question.id === questionId);
-      if (!gm.revealClue(roomCode, question?.mediaUrl ? question.mediaType : undefined, !!question?.clueAudioUrl, question?.clue)) return ack?.(hostActionUnavailable);
+      if (!gm.revealClue(roomCode, question?.mediaUrl ? question.mediaType : undefined, !!question?.clueAudioUrl, question?.clue, question?.openBuzzersAfterAudio)) return ack?.(hostActionUnavailable);
       if (session.buzzerState === 'open') {
         buzzOpenedAt.set(roomCode, Date.now());
         io.to(roomCode).emit(SOCKET_EVENTS.BUZZER_OPEN);
@@ -421,6 +425,17 @@ export function registerSocketHandlers(io: Server) {
       ({ roomCode, questionId, recordingId }: { roomCode: string; questionId: string; recordingId: string }) => {
         if (typeof questionId !== 'string' || typeof recordingId !== 'string' ||
             !gm.finishClueRecording(roomCode, questionId, recordingId)) return;
+        if (gm.getSession(roomCode)?.buzzerState === 'open') {
+          buzzOpenedAt.set(roomCode, Date.now());
+          io.to(roomCode).emit(SOCKET_EVENTS.BUZZER_OPEN);
+        }
+        io.to(roomCode).emit(SOCKET_EVENTS.GAME_STATE, gm.getSession(roomCode));
+      });
+
+    onHost(socket, SOCKET_EVENTS.HOST_CLUE_AUDIO_ENDED,
+      ({ roomCode, questionId, playbackId }: { roomCode: string; questionId: string; playbackId: string }) => {
+        if (typeof questionId !== 'string' || typeof playbackId !== 'string' ||
+            !gm.finishClueAudio(roomCode, questionId, playbackId)) return;
         if (gm.getSession(roomCode)?.buzzerState === 'open') {
           buzzOpenedAt.set(roomCode, Date.now());
           io.to(roomCode).emit(SOCKET_EVENTS.BUZZER_OPEN);

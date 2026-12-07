@@ -34,6 +34,11 @@ test('question actions follow selection, reveal, buzzing, judgment, answer and c
     assert.deepEqual(sections, ['Question actions', 'Question status', 'Question information']);
     await click();
     props.clueVisible = true;
+    props.playingClip = true;
+    await render();
+    assert.match(status(), /Playing clip — buzzers locked/);
+    assert.match(primary().textContent!, /Skip Audio & Open Buzzers/);
+    props.playingClip = false;
     await render();
     assert.match(primary().textContent!, /Open Buzzers/);
     await click();

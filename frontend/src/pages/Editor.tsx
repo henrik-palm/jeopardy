@@ -572,6 +572,11 @@ function QuestionEditor({
               onChange={onChange}
               onUploadingChange={setUploading}
             />
+            {question.mediaType === 'audio' && question.mediaUrl && <label className="flex items-center gap-2 text-sm text-gray-200">
+              <input type="checkbox" checked={!!question.openBuzzersAfterAudio} disabled={uploading}
+                onChange={event => onChange({ openBuzzersAfterAudio: event.target.checked })} />
+              Open buzzers when audio ends
+            </label>}
             <MediaEditor
               disabled={uploading}
               label="Clue recording (optional)"
@@ -581,7 +586,7 @@ function QuestionEditor({
               onChange={({ mediaUrl }) => onChange({ clueAudioUrl: mediaUrl })}
               onUploadingChange={setUploading}
             />
-            <p className="text-sm text-gray-400">Plays when the clue is shown. For regular questions, buzzers open automatically when the recording ends. Other clue audio and video wait until the reading finishes.</p>
+            <p className="text-sm text-gray-400">Plays when the clue is shown. Other clue audio and video wait until the reading finishes. Buzzers then open automatically, or wait for the clue audio if “Open buzzers when audio ends” is selected.</p>
           </fieldset>
 
           <fieldset className="rounded-lg border border-gray-700 bg-gray-800/30 p-4 space-y-3">

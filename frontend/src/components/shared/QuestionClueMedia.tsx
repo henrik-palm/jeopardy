@@ -4,13 +4,16 @@ import { SOCKET_EVENTS } from '@shared/socketEvents';
 import { socket } from '../../socket';
 import ClueMedia from './ClueMedia';
 
-// Readings are tracked by the server so refreshes cannot replay a completed
-// reading or let stale playback open buzzers or start a Daily Double timer.
+// Narration and gated audio are tracked by the server so refreshes cannot
+// replay completed audio or let stale playback open buzzers/start a DD timer.
 export default function QuestionClueMedia({ question, gameState, roomCode }: {
   question: Question; gameState: GameState; roomCode: string;
 }) {
   const [problem, setProblem] = useState('');
   const reading = !!question.clueAudioUrl && !gameState.responseVisible && !!gameState.clueRecordingId;
+  const gatedAudio = question.openBuzzersAfterAudio && question.mediaType === 'audio' && !!question.mediaUrl;
+  const waitingForAudio = gatedAudio && !gameState.responseVisible && !!gameState.clueAudioPlaybackId;
+  const activeMediaId = `${question.id}:${reading ? 'recording' : 'clue'}`;
   const showMedia = !gameState.responseVisible || !question.responseMediaUrl ||
     !['audio', 'video', 'youtube'].includes(question.responseMediaType ?? '') || question.mediaType === 'image';
 
@@ -25,13 +28,20 @@ export default function QuestionClueMedia({ question, gameState, roomCode }: {
             roomCode, questionId: question.id, recordingId: gameState.clueRecordingId,
           });
         }} />
-      {problem && <p role="alert" className="text-sm text-yellow-300">{problem}</p>}
-      {problem.startsWith('Press play') && <button className="btn-ghost mt-2" onClick={() => {
-        window.dispatchEvent(new CustomEvent('board-media-command', { detail: { mediaId: `${question.id}:recording`, action: 'play' } }));
-      }}>Play recording</button>}
     </div>}
     {showMedia && <ClueMedia controlId={`${question.id}:clue`} key={`${question.id}:${question.mediaUrl}`} {...question}
-      paused={reading || (!gameState.responseVisible && !!gameState.buzzedPlayerId)}
+      paused={reading || (!!gatedAudio && !waitingForAudio) || (!gameState.responseVisible && !!gameState.buzzedPlayerId)}
+      onPlaying={() => setProblem('')}
+      onPlaybackProblem={waitingForAudio ? setProblem : undefined}
+      onEnded={() => {
+        if (waitingForAudio && !reading && gameState.clueAudioPlaybackId) socket.emit(SOCKET_EVENTS.HOST_CLUE_AUDIO_ENDED, {
+          roomCode, questionId: question.id, playbackId: gameState.clueAudioPlaybackId,
+        });
+      }}
       hideVideo={!!gameState.buzzedPlayerId && !gameState.responseVisible} />}
+    {(reading || waitingForAudio) && problem && <p role="alert" className="text-sm text-yellow-300">{problem}</p>}
+    {(reading || waitingForAudio) && problem.startsWith('Press play') && <button className="btn-ghost mt-2" onClick={() => {
+      window.dispatchEvent(new CustomEvent('board-media-command', { detail: { mediaId: activeMediaId, action: 'play' } }));
+    }}>{reading ? 'Play recording' : 'Play clip'}</button>}
   </>;
 }
