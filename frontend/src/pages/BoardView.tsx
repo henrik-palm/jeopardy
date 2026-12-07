@@ -255,7 +255,7 @@ export default function BoardView() {
           {gameState.responseVisible && (
             <div className={`board-answer mt-8 fade-up bg-black/90 border-2 border-jeopardy-gold rounded-xl px-8 py-4 text-center w-full max-w-3xl ${['image', 'video', 'youtube'].includes(showQuestion.mediaType ?? '') ? `board-answer-overlay ${showQuestion.isDailyDouble ? 'board-answer-overlay--solo' : ''}` : ''}`}>
               <div className="text-gray-400 text-lg mb-1 uppercase tracking-widest">Answer</div>
-              <div className="text-jeopardy-gold font-black text-2xl md:text-3xl" style={{ textShadow: '2px 2px 0 #000' }}>
+              <div className="text-jeopardy-gold font-black text-2xl md:text-3xl whitespace-pre-line break-words" style={{ textShadow: '2px 2px 0 #000' }}>
                 {showQuestion.response}
               </div>
               {showQuestion.responseMediaType && showQuestion.responseMediaUrl && (

@@ -593,8 +593,9 @@ function QuestionEditor({
             <legend className="px-2 text-lg font-bold text-jeopardy-gold">Response</legend>
             <div>
               <label className="block text-sm text-gray-400 mb-1">Response (correct answer)</label>
-              <input
-                className="input-field"
+              <textarea
+                className="input-field resize-y"
+                rows={3}
                 placeholder="What is...?"
                 value={question.response}
                 onChange={e => onChange({ response: e.target.value })}
