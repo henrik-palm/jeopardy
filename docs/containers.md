@@ -133,6 +133,35 @@ digest of the host's owner ID (`local` in standalone mode or the JSON array
 retrieve finished downloads or backups from there. Use the local `stdio`
 command when the tool should read and write files on the client's machine.
 
+### Codex with a pre-registered OAuth client
+
+If automatic registration fails with **Client Metadata fetch failed**, use a
+pre-registered OAuth client. For Codex CLI, register a public client with
+authorization code flow and PKCE S256. Allow the exact redirect URI
+`http://127.0.0.1:43873/callback` for the example below. Configure the client
+to request the Jeopardy scope and receive an access token with the MCP URL as
+its audience.
+
+On each machine, add or update these entries in `~/.codex/config.toml`. Replace
+the example URL with the exact `JEOPARDY_MCP_URL` and use the registered client
+ID and scope for your deployment. If you choose a different callback port,
+update both client settings and the issuer's registered redirect URI.
+
+```toml
+[mcp_servers.jeopardy-remote]
+url = "https://jeopardy-admin.example.com/mcp"
+scopes = ["jeopardy:mcp"]
+
+[mcp_servers.jeopardy-remote.oauth]
+client_id = "jeopardy-codex"
+callback_url = "http://127.0.0.1:43873/callback"
+callback_port = 43873
+```
+
+Run `codex mcp login jeopardy-remote` and complete the browser sign-in on each
+machine. The OAuth client registration is shared by the issuer. Codex stores
+the connection settings and login on each machine.
+
 ## Account ownership and legacy boards
 
 The dashboard shows your own boards under **My boards** and boards that others
