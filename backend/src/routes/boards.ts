@@ -8,6 +8,7 @@ import { BoardBackupError, exportBoardBackup, importBoardBackup, MAX_BACKUP_BYTE
 import { requireHostPasscode } from '../middleware/requireHostPasscode.js';
 import { canAccessBoard, getHostUser, ownsBoard, type HostUser } from '../middleware/adminAuth.js';
 import type { Board, EditableBoard } from '../shared/types.js';
+import boardImportsRouter from './boardImports.js';
 
 function forEditor(board: Board, user: HostUser): EditableBoard {
   const isOwner = ownsBoard(board, user.id);
@@ -16,6 +17,7 @@ function forEditor(board: Board, user: HostUser): EditableBoard {
 
 const router = Router();
 router.use(requireHostPasscode);
+router.use('/import/uploads', boardImportsRouter);
 const uploadBackup = multer({
   dest: tmpdir(),
   limits: { fileSize: MAX_BACKUP_BYTES, files: 1, fields: 0 },

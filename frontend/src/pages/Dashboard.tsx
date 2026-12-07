@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { BoardSummary } from '@shared/types';
 import { hostFetch } from '../lib/hostAuth';
+import { importBoardBackup } from '../lib/importBoardBackup';
 const API = '/api';
 
 
@@ -14,7 +15,7 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState('');
-  const [importing, setImporting] = useState(false);
+  const [importProgress, setImportProgress] = useState('');
   const [importError, setImportError] = useState('');
   const importRef = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
@@ -54,21 +55,19 @@ export default function Dashboard() {
     e.target.value = '';
     if (!file) return;
     setImportError('');
-    setImporting(true);
+    setImportProgress('Importing…');
     try {
-      let res: Response;
       if (file.name.toLowerCase().endsWith('.zip')) {
-        const form = new FormData();
-        form.append('file', file);
-        res = await hostFetch(`${API}/boards/import`, { method: 'POST', body: form });
-      } else {
-        const data = JSON.parse(await file.text());
-        res = await hostFetch(`${API}/boards`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ...data, id: undefined, createdAt: undefined, updatedAt: undefined }),
-        });
+        const id = await importBoardBackup(file, setImportProgress);
+        navigate(`/editor/${id}`);
+        return;
       }
+      const data = JSON.parse(await file.text());
+      const res = await hostFetch(`${API}/boards`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...data, id: undefined, createdAt: undefined, updatedAt: undefined }),
+      });
       if (!res.ok) {
         const data = await res.json().catch(() => null);
         throw new Error(typeof data?.error === 'string' ? data.error : 'Could not import the board.');
@@ -79,7 +78,7 @@ export default function Dashboard() {
       setImportError(error instanceof SyntaxError ? 'Choose a valid board JSON file or a backup ZIP.'
         : error instanceof Error ? error.message : 'Could not import the board.');
     } finally {
-      setImporting(false);
+      setImportProgress('');
     }
   }
 
@@ -104,8 +103,8 @@ export default function Dashboard() {
           <button className="btn-primary text-lg px-6 py-3" onClick={() => setCreating(true)}>
             + New Board
           </button>
-          <button className="btn-ghost text-lg px-6 py-3" disabled={importing} onClick={() => importRef.current?.click()}>
-            {importing ? 'Importing…' : 'Import'}
+          <button className="btn-ghost text-lg px-6 py-3" disabled={!!importProgress} onClick={() => importRef.current?.click()}>
+            <span aria-live="polite">{importProgress || 'Import'}</span>
           </button>
           <input ref={importRef} type="file" accept=".zip,.json" className="hidden" onChange={handleImport} />
         </div>
