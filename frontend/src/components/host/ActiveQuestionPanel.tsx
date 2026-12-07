@@ -11,6 +11,7 @@ export default function ActiveQuestionPanel({
   activeQ,
   clueVisible,
   readingClue = false,
+  playingClip = false,
   onRevealClue,
   responseVisible,
   buzzerState,
@@ -38,6 +39,7 @@ export default function ActiveQuestionPanel({
   activeQ: Question;
   clueVisible: boolean;
   readingClue?: boolean;
+  playingClip?: boolean;
   onRevealClue: () => void;
   responseVisible: boolean;
   buzzerState: 'idle' | 'open' | 'locked';
@@ -71,10 +73,11 @@ export default function ActiveQuestionPanel({
   const stage = !clueVisible ? 0 : responseVisible ? 4 : pendingAnswer ? 2 : judged ? 3 : 1;
   const title = !clueVisible ? 'Card selected' : pendingAnswer ? `${buzzWinner ?? 'Player'} is answering`
     : responseVisible ? 'Answer on board' : judged ? 'Answer accepted'
-    : readingClue ? 'Reading clue recording' : collectingBuzzes ? 'Receiving buzzes' : buzzerState === 'open' ? 'Waiting for a buzz' : 'Clue on board';
+    : readingClue ? 'Reading clue recording' : playingClip ? 'Playing clip — buzzers locked' : collectingBuzzes ? 'Receiving buzzes' : buzzerState === 'open' ? 'Waiting for a buzz' : 'Clue on board';
   const hint = !clueVisible ? 'Preview the clue and expected answer before showing it on the board.' : pendingAnswer ? 'Accept the answer, or reject it to reopen buzzers.'
     : responseVisible ? 'Close the question to return to the board.' : judged ? 'Show the answer, then close the question.'
     : readingClue ? 'Buzzers will open automatically when the recording finishes. If autoplay is blocked, press Play on the board.'
+    : playingClip ? 'Buzzers open when the audio ends. If playback is blocked, press Play on the board or use the host playback controls.'
     : buzzerState === 'open' ? 'If nobody answers, show the answer to continue.' : 'Open buzzers when players can answer.';
   const primary = 'w-full min-h-12 rounded-lg bg-jeopardy-gold px-4 py-3 font-bold text-jeopardy-dark hover:brightness-110 disabled:opacity-40 disabled:cursor-not-allowed';
 
@@ -98,7 +101,7 @@ export default function ActiveQuestionPanel({
           <button className={primary} onClick={onClose}>Close Question<span className="host-desktop-shortcut"> (Space)</span></button>
         ) : buzzerState === 'idle' && !judged ? (
           <>
-            <button className={primary} onClick={onEnableBuzzer}>{readingClue ? 'Skip Recording & Open Buzzers' : 'Open Buzzers'}<span className="host-desktop-shortcut"> (Space)</span></button>
+            <button className={primary} onClick={onEnableBuzzer}>{readingClue ? 'Skip Recording & Open Buzzers' : playingClip ? 'Skip Audio & Open Buzzers' : 'Open Buzzers'}<span className="host-desktop-shortcut"> (Space)</span></button>
             <button className="btn-ghost text-sm w-full" onClick={onShowAnswer}>Show Answer on Board<span className="host-desktop-shortcut"> (R)</span></button>
           </>
         ) : (

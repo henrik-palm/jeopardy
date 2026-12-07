@@ -111,7 +111,7 @@ export function createJeopardyMcpServer({ origin, authHeaders, allowSharing, fil
   });
 
   server.registerTool('update_clue', {
-    description: 'Edit a regular clue’s text, correct response, Daily Double flag, recording, or clue or answer media. Use null to clear a media field. Use the updatedAt version from the board you reviewed.',
+    description: 'Edit a regular clue’s text, correct response, Daily Double flag, recording, audio-end buzzer setting, or clue or answer media. Use null to clear a media field. Use the updatedAt version from the board you reviewed.',
     inputSchema: z.strictObject({
       boardId,
       questionId,

@@ -49,6 +49,7 @@ export function resetBuzzerFields(
 ) {
   session.buzzerState = opts.buzzerState;
   session.clueRecordingId = null;
+  session.clueAudioPlaybackId = null;
   session.buzzedPlayerId = null;
   session.buzzedPlayerName = null;
   session.buzzTimestamp = null;

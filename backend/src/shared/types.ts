@@ -12,6 +12,7 @@ export interface Question {
   value: number;
   clue: string;
   clueAudioUrl?: string;
+  openBuzzersAfterAudio?: boolean;
   response: string;
   responseMediaType?: 'image' | 'video' | 'audio' | 'youtube';
   responseMediaUrl?: string;
@@ -181,6 +182,8 @@ export interface GameState {
   clueVisible: boolean;  // regular clue explicitly revealed by host
   // Unique to this reading; completion from a previous clue must be ignored.
   clueRecordingId?: string | null;
+  // Identifies the current clue audio playback that must finish before buzzing.
+  clueAudioPlaybackId?: string | null;
   dailyDoubleRevealed: boolean;  // false until host clicks "Reveal Question"
   responseVisible: boolean;       // true after host clicks "Show Answer"
   finalJeopardy: FinalPublicState | null;

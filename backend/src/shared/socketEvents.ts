@@ -55,6 +55,7 @@ export const SOCKET_EVENTS = {
   HOST_RENAME_PLAYER: 'host:rename-player',
   HOST_REVEAL_CLUE: 'host:reveal-clue',
   HOST_CLUE_RECORDING_ENDED: 'host:clue-recording-ended',
+  HOST_CLUE_AUDIO_ENDED: 'host:clue-audio-ended',
   HOST_OPEN_QUESTION: 'host:open-question',
   HOST_CLOSE_QUESTION: 'host:close-question',
   HOST_SHOW_RESPONSE: 'host:show-response',

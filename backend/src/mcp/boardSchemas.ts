@@ -14,7 +14,7 @@ const media = z.strictObject({
 });
 
 const clue = media.extend({ clue: z.string(), response: z.string() });
-const regularClue = clue.extend({ isDailyDouble: z.boolean().optional() });
+const regularClue = clue.extend({ isDailyDouble: z.boolean().optional(), openBuzzersAfterAudio: z.boolean().optional() });
 export const finalJeopardy = clue.extend({ category: z.string(), timerSeconds: z.number().optional() });
 
 export const clueChanges = regularClue.partial().extend({

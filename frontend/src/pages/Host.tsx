@@ -466,6 +466,7 @@ function HostSession({ boardId }: { boardId: string }) {
       activeQ={activeQ}
       clueVisible={gameState.clueVisible}
       readingClue={!!gameState.clueRecordingId}
+      playingClip={!!gameState.clueAudioPlaybackId}
       onRevealClue={activeQ.isDailyDouble ? activateDD : revealClue}
       responseVisible={gameState.responseVisible}
       buzzerState={gameState.buzzerState}

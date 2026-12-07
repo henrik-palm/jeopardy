@@ -19,13 +19,15 @@ export function openQuestion(roomCode: string, questionId: string, isDailyDouble
   return true;
 }
 
-export function revealClue(roomCode: string, mediaType?: Question['mediaType'], hasRecording = false, clueText = ''): boolean {
+export function revealClue(roomCode: string, mediaType?: Question['mediaType'], hasRecording = false, clueText = '', openBuzzersAfterAudio = false): boolean {
   const session = sessions.get(roomCode);
   if (!session?.activeQuestionId || session.clueVisible || session.dailyDouble || session.phase === 'finished') return false;
   session.clueVisible = true;
+  const waitForAudio = openBuzzersAfterAudio && mediaType === 'audio';
+  session.clueAudioPlaybackId = waitForAudio ? randomUUID() : null;
   if (hasRecording) {
     session.clueRecordingId = randomUUID();
-  } else if ((mediaType === 'image' && !clueText.trim()) || mediaType === 'audio' || mediaType === 'video' || mediaType === 'youtube') {
+  } else if (!waitForAudio && ((mediaType === 'image' && !clueText.trim()) || mediaType === 'audio' || mediaType === 'video' || mediaType === 'youtube')) {
     resetBuzzerFields(session, { buzzerState: 'open' });
   }
   return true;
@@ -39,6 +41,24 @@ export function finishClueRecording(roomCode: string, questionId: string, record
   if (session.dailyDouble) {
     if (!session.dailyDoubleRevealed || session.dailyDouble.stage !== 'ready' || session.dailyDouble.outcome) return false;
     session.clueRecordingId = null;
+    if (session.clueAudioPlaybackId) return true;
+    startDailyDoubleTimer(roomCode);
+    return true;
+  }
+  if (!session.clueVisible) return false;
+  session.clueRecordingId = null;
+  if (session.clueAudioPlaybackId) return true;
+  return enableBuzzer(roomCode);
+}
+
+export function finishClueAudio(roomCode: string, questionId: string, playbackId: string): boolean {
+  const session = sessions.get(roomCode);
+  if (!playbackId || !session || session.phase !== 'playing' || session.finalJeopardy ||
+      session.activeQuestionId !== questionId || session.clueAudioPlaybackId !== playbackId ||
+      session.clueRecordingId || session.responseVisible || session.buzzerState !== 'idle') return false;
+  if (session.dailyDouble) {
+    if (!session.dailyDoubleRevealed || session.dailyDouble.stage !== 'ready' || session.dailyDouble.outcome) return false;
+    session.clueAudioPlaybackId = null;
     startDailyDoubleTimer(roomCode);
     return true;
   }
@@ -52,6 +72,7 @@ export function showResponse(roomCode: string): boolean {
   if (session.dailyDouble && (!session.dailyDoubleRevealed || !session.dailyDouble.outcome)) return false;
   session.responseVisible = true;
   session.clueRecordingId = null;
+  session.clueAudioPlaybackId = null;
   session.answerTimer = null;
   pauseQuestionTimer(session);
   if (session.buzzerState === 'open') session.buzzerState = 'idle';
@@ -96,6 +117,7 @@ export function lockBuzzer(roomCode: string): boolean {
   if (!session) return false;
   pauseQuestionTimer(session);
   session.clueRecordingId = null;
+  session.clueAudioPlaybackId = null;
   session.buzzerState = 'idle';
   return true;
 }
@@ -219,6 +241,7 @@ export function recordOutcome(roomCode: string, playerId: string, outcome: 'corr
     if (!validateScoreEligibility(roomCode, playerId, true)) return false;
     session.dailyDouble.outcome = outcome;
     session.clueRecordingId = null;
+    session.clueAudioPlaybackId = null;
     session.dailyDouble.timer = null;
   }
   markBuzzAttempted(roomCode, playerId);

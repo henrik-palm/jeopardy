@@ -93,6 +93,7 @@ export default function DDHostPanel({
     : !revealed ? 'Show the clue when the contestant is ready.' : responseVisible ? 'Close the question to return to the board.'
     : dd.outcome ? 'The wager has been scored. Show the answer before closing.'
     : canStartTimer && gameState.clueRecordingId ? 'The answer timer starts automatically when the clue recording finishes. Start it manually to skip the recording.'
+    : canStartTimer && gameState.clueAudioPlaybackId ? 'The answer timer starts when the audio ends. Start it manually to skip the audio.'
     : canStartTimer ? 'Start the answer timer when you finish reading the clue.' : 'Only this contestant answers. Accept or reject their answer; buzzers stay closed.';
   const primary = 'w-full rounded-lg bg-jeopardy-gold px-4 py-3 font-bold text-jeopardy-dark hover:brightness-110';
   const wagerForm = <form onSubmit={applyOverride} className="space-y-2">
