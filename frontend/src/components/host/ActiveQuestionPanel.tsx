@@ -139,7 +139,7 @@ export default function ActiveQuestionPanel({
           ? 'bg-jeopardy-gold/10 border-jeopardy-gold text-white'
           : 'bg-gray-800 border-gray-700 text-gray-300'}`}>
           <div className={`text-xs uppercase mb-2 ${responseVisible ? 'text-jeopardy-gold' : 'text-gray-400'}`}>Answer · {responseVisible ? 'Shown on board' : 'Host only'}</div>
-          {activeQ.response}
+          <div className="whitespace-pre-line">{activeQ.response}</div>
           <ResponseMedia {...activeQ} staticOnly />
         </div>
       </section>
