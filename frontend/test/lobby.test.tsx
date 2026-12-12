@@ -86,9 +86,11 @@ test('board lobby, host readiness and phones follow the explicit start transitio
       await act(async () => root.render(<MemoryRouter initialEntries={[path]}><Routes><Route path={pattern} element={element} /></Routes></MemoryRouter>));
     }
     async function broadcast() { await act(async () => handlers.get(E.GAME_STATE)!(structuredClone(state))); }
+    const fullscreenButton = () => document.querySelector<HTMLButtonElement>('button[aria-label="Fullscreen"]');
     await mount(`/board/${room}`, '/board/:roomCode', <BoardView />);
     await broadcast();
     assert.match(document.body.textContent!, /Scan to join—players will appear here/);
+    assert.equal(fullscreenButton(), null);
     assert.doesNotMatch(document.body.textContent!, /Test category/);
     assert.match(document.body.textContent!, /Team mode/);
     gm.setMode(room, 'individual');
@@ -266,9 +268,22 @@ test('board lobby, host readiness and phones follow the explicit start transitio
     await act(async () => control('Add player').click());
     assert.equal(emitted.at(-1), E.HOST_ADD_PLAYER);
     assert.equal(livePlayerName.value, '');
+    let fullscreenElement: Element | null = null;
+    function setFullscreenElement(element: Element | null) {
+      fullscreenElement = element;
+      document.dispatchEvent(new dom.window.Event('fullscreenchange'));
+    }
+    Object.defineProperties(document, {
+      fullscreenEnabled: { value: true },
+      fullscreenElement: { get: () => fullscreenElement },
+      exitFullscreen: { value: async () => setFullscreenElement(null) },
+    });
+    dom.window.HTMLElement.prototype.requestFullscreen = async function () { setFullscreenElement(this); };
     await mount(`/board/${room}`, '/board/:roomCode', <BoardView />);
     await broadcast();
     assert.match(document.body.textContent!, /Test category/);
+    assert.ok(document.querySelector('[aria-label="Player scores"]')?.contains(fullscreenButton()));
+    assert.equal(fullscreenButton()!.textContent, '');
     assert.equal(document.querySelector('[aria-label="Join game"]'), null);
     assert.equal(intro.plays, 0, 'joining an ongoing game does not play the intro');
     await act(async () => handlers.get(E.GAME_STATE)!(lobby));
@@ -277,9 +292,22 @@ test('board lobby, host readiness and phones follow the explicit start transitio
     const updatedPng = PNG.sync.read(new Resvg(updatedSvg.outerHTML).render().asPng());
     assert.equal(jsQR(new Uint8ClampedArray(updatedPng.data), updatedPng.width, updatedPng.height)?.data, `http://192.168.1.42:5173/buzz/${room}`);
     assert.match(document.body.textContent!, /Sound is not enabled/);
-    await act(async () => window.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })));
+    assert.ok(fullscreenButton()!.parentElement?.classList.contains('bottom-2'));
+    assert.ok(fullscreenButton()!.parentElement?.classList.contains('right-2'));
+    await act(async () => fullscreenButton()!.click());
+    const fullscreenBoard = document.fullscreenElement;
+    assert.ok(fullscreenBoard?.contains(document.querySelector('[aria-label="Join game"]')));
+    assert.equal(fullscreenButton(), null);
+    assert.equal(control('Exit fullscreen'), undefined);
     assert.doesNotMatch(document.body.textContent!, /Sound is not enabled/);
     await broadcast();
+    assert.equal(document.fullscreenElement, fullscreenBoard);
+    assert.match(fullscreenBoard.textContent!, /Test category/);
+    await act(async () => window.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'q' })));
+    assert.equal(document.fullscreenElement, null);
+    await act(async () => fullscreenButton()!.click());
+    await act(async () => setFullscreenElement(null));
+    assert.ok(fullscreenButton(), 'the button returns when the browser exits fullscreen');
     assert.doesNotMatch(document.body.textContent!, /Sound is not enabled/, 'enabled sound stays enabled when the lobby becomes the game board');
     assert.equal(intro.plays, 1, 'the live lobby-to-game transition plays the intro');
     await broadcast();
