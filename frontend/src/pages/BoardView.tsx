@@ -5,7 +5,7 @@ import { getCompetitors } from '@shared/competitors';
 import ResponseMedia from '../components/shared/ResponseMedia';
 import QuestionClueMedia from '../components/shared/QuestionClueMedia';
 import BoardBuzzerDock from '../components/shared/BoardBuzzerDock';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useParams } from 'react-router-dom';
 import { socket } from '../socket';
 import { useGameStore } from '../store/gameStore';
@@ -23,13 +23,90 @@ import { useBoardImagePreload } from '../hooks/useBoardImagePreload';
 const API = '/api';
 
 export default function BoardView() {
+  const boardView = useRef<HTMLDivElement>(null);
+  const [roomClosed, setRoomClosed] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [fullscreenError, setFullscreenError] = useState(false);
+
+  useEffect(() => {
+    function syncFullscreen() {
+      setIsFullscreen(document.fullscreenElement === boardView.current);
+      setFullscreenError(false);
+    }
+
+    async function exitFullscreenOnQ(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
+      if (event.key.toLowerCase() !== 'q' || document.fullscreenElement !== boardView.current) return;
+
+      event.preventDefault();
+      setFullscreenError(false);
+      try {
+        await document.exitFullscreen();
+      } catch {
+        setFullscreenError(true);
+      }
+    }
+
+    document.addEventListener('fullscreenchange', syncFullscreen);
+    window.addEventListener('keydown', exitFullscreenOnQ);
+    return () => {
+      document.removeEventListener('fullscreenchange', syncFullscreen);
+      window.removeEventListener('keydown', exitFullscreenOnQ);
+    };
+  }, []);
+
+  async function enterFullscreen() {
+    const view = boardView.current;
+    if (!view) return;
+
+    setFullscreenError(false);
+    try {
+      await view.requestFullscreen();
+    } catch {
+      setFullscreenError(true);
+    }
+  }
+
+  const fullscreenButton = document.fullscreenEnabled && !isFullscreen ? (
+    <button
+      type="button"
+      aria-label="Fullscreen"
+      title="Fullscreen"
+      onClick={enterFullscreen}
+      className="grid size-8 place-items-center rounded-md bg-gray-900 text-jeopardy-gold ring-1 ring-inset ring-white/10 hover:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-jeopardy-gold"
+    >
+      <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" className="size-4">
+        <path d="M6 2H2v4m8-4h4v4M2 10v4h4m8-4v4h-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    </button>
+  ) : null;
+
+  return (
+    <div ref={boardView} className="bg-jeopardy-dark [&:fullscreen]:overflow-auto">
+      <div className="pointer-events-none fixed inset-x-0 top-0 z-[60]">
+        {!roomClosed && <SoundControl />}
+        {fullscreenError && (
+          <p role="status" className="ml-auto mr-2 mt-2 w-fit rounded-md bg-jeopardy-dark px-3 py-2 text-sm text-white">
+            Could not change fullscreen mode.
+          </p>
+        )}
+      </div>
+      <BoardScreen roomClosed={roomClosed} onRoomClosed={setRoomClosed} fullscreenButton={fullscreenButton} />
+    </div>
+  );
+}
+
+function BoardScreen({ roomClosed, onRoomClosed, fullscreenButton }: {
+  roomClosed: boolean;
+  onRoomClosed: (closed: boolean) => void;
+  fullscreenButton: ReactNode;
+}) {
   const { roomCode } = useParams<{ roomCode: string }>();
   const { gameState, setGameState } = useGameStore();
   const [board, setBoard] = useState<Board | null>(null);
   const [showQuestion, setShowQuestion] = useState<Question | null>(null);
   const [buzzWinner, setBuzzWinner] = useState<{ playerName: string } | null>(null);
   const [roundSplash, setRoundSplash] = useState<{ index: number; name: string | null } | null>(null);
-  const [roomClosed, setRoomClosed] = useState(false);
   const prevBuzzerState = useRef<string>('idle');
   const prevActiveId = useRef<string | null>(null);
   const stopIntro = useRef<(() => void) | undefined>();
@@ -104,7 +181,7 @@ export default function BoardView() {
       setRoundSplash({ index, name });
       setTimeout(() => setRoundSplash(null), 3000);
     });
-    socket.on(SOCKET_EVENTS.GAME_ENDED, () => { stopIntro.current?.(); setRoomClosed(true); });
+    socket.on(SOCKET_EVENTS.GAME_ENDED, () => { stopIntro.current?.(); onRoomClosed(true); });
     socket.emit(SOCKET_EVENTS.GET_STATE, { roomCode });
     return () => {
       stopIntro.current?.();
@@ -114,7 +191,7 @@ export default function BoardView() {
       socket.off('round:changed');
       socket.off('game:ended');
     };
-  }, [roomCode]);
+  }, [roomCode, onRoomClosed]);
 
   // Sync active question display + play DD sound
   useEffect(() => {
@@ -131,6 +208,10 @@ export default function BoardView() {
     if (gameState?.dailyDouble) playDailyDouble();
   }, [gameState?.activeQuestionId, !!gameState?.dailyDouble]);
 
+  const cornerControl = fullscreenButton && (
+    <div className="fixed bottom-2 right-2 z-40">{fullscreenButton}</div>
+  );
+
   if (roomClosed) {
     return (
       <div className="min-h-screen bg-jeopardy-dark flex items-center justify-center">
@@ -138,6 +219,7 @@ export default function BoardView() {
           <h1 className="text-4xl font-black text-jeopardy-gold mb-4">Room Closed</h1>
           <p className="text-gray-400">The host ended this game session.</p>
         </div>
+        {cornerControl}
       </div>
     );
   }
@@ -145,26 +227,29 @@ export default function BoardView() {
   if (!gameState || !board) {
     return (
       <div className="min-h-screen bg-jeopardy-dark flex items-center justify-center">
-        <SoundControl />
         <div className="text-center">
           <h1 className="text-4xl font-black text-jeopardy-gold mb-4">Connecting...</h1>
           <p className="text-gray-400">Room: {roomCode}</p>
         </div>
+        {cornerControl}
       </div>
     );
   }
 
   if (gameState.phase === 'lobby') {
-    // Keep the same root and SoundControl position across board phases so audio
-    // readiness is preserved when React switches from the lobby to the game.
-    return <div><SoundControl /><LobbyBoardScreen gameState={gameState} boardName={board.name} /></div>;
+    return (
+      <>
+        <LobbyBoardScreen gameState={gameState} boardName={board.name} />
+        {cornerControl}
+      </>
+    );
   }
 
   if (gameState.phase === 'finished') {
     return (
       <div className="min-h-screen bg-jeopardy-dark flex items-center justify-center py-12" style={{ fontFamily: 'Arial Black, Impact, sans-serif' }}>
-        <SoundControl />
         <Leaderboard gameState={gameState} />
+        {cornerControl}
       </div>
     );
   }
@@ -179,8 +264,6 @@ export default function BoardView() {
 
   return (
     <div className="min-h-screen bg-jeopardy-dark flex flex-col overflow-hidden" style={{ fontFamily: 'Arial Black, Impact, sans-serif' }}>
-      <SoundControl />
-
       {/* Final Jeopardy takes over the whole screen once it starts */}
       {gameState.finalJeopardy && <FinalBoardScreen gameState={gameState} onRecordingEnded={recordingId => socket.emit(SOCKET_EVENTS.HOST_FJ_RECORDING_ENDED, { roomCode, recordingId })} />}
 
@@ -310,24 +393,31 @@ export default function BoardView() {
       </div>
 
       {/* Score bar */}
-      <div className="bg-black border-t-4 border-jeopardy-gold flex">
-        {getCompetitors(gameState).map(player => (
-          <div
-            key={player.id}
-            className="flex-1 text-center py-2 border-r border-gray-700 last:border-0"
-            style={{ borderBottomColor: player.color, borderBottomWidth: 4 }}
-          >
-            <div className="text-white font-bold text-sm truncate px-2">{player.name}</div>
+      <div role="group" aria-label="Player scores" className="bg-black border-t-4 border-jeopardy-gold flex">
+        <div className="flex min-w-0 flex-1">
+          {getCompetitors(gameState).map(player => (
             <div
-              className="font-black text-xl"
-              style={{ color: player.score < 0 ? '#ef4444' : '#FFD700' }}
+              key={player.id}
+              className="min-w-0 flex-1 text-center py-2 border-r border-gray-700 last:border-0"
+              style={{ borderBottomColor: player.color, borderBottomWidth: 4 }}
             >
-              {formatScore(player.score)}
+              <div className="text-white font-bold text-sm truncate px-2">{player.name}</div>
+              <div
+                className="font-black text-xl"
+                style={{ color: player.score < 0 ? '#ef4444' : '#FFD700' }}
+              >
+                {formatScore(player.score)}
+              </div>
             </div>
+          ))}
+          {gameState.players.length === 0 && (
+            <div className="flex-1 text-center py-2 text-gray-600 text-sm">No players yet</div>
+          )}
+        </div>
+        {fullscreenButton && (
+          <div className="flex shrink-0 items-center border-b-4 border-l border-b-jeopardy-gold border-l-white/10 px-2">
+            {fullscreenButton}
           </div>
-        ))}
-        {gameState.players.length === 0 && (
-          <div className="flex-1 text-center py-2 text-gray-600 text-sm">No players yet</div>
         )}
       </div>
     </div>
