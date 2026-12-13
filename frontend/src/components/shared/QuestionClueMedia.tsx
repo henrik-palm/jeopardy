@@ -22,6 +22,7 @@ export default function QuestionClueMedia({ question, gameState, roomCode }: {
     {reading && <div className="mb-4 w-full max-w-2xl text-center">
       <ClueMedia key={gameState.clueRecordingId ?? question.id} mediaType="audio" mediaUrl={question.clueAudioUrl}
         controlId={`${question.id}:recording`} audioLabel="Clue recording" paused={false} hideVideo={false} hideAudioPlayer
+        useBoardAudioWhenBlocked
         onPlaybackProblem={setProblem}
         onPlaying={() => setProblem('')}
         onEnded={() => {
