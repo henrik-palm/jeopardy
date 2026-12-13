@@ -192,6 +192,20 @@
   max-height: 100%;
   margin: 0;
 }
+.board-answer-media--video > .board-response-video {
+  display: flex;
+  flex-direction: column;
+}
+.board-answer-media--video > .board-response-video > * {
+  height: auto;
+}
+.board-answer-media--video .board-answer-video-slot {
+  flex: 1;
+  min-height: 0;
+}
+.board-answer-media--video .board-answer-video-slot video {
+  height: 100%;
+}
 .board-answer-media--audio { flex: 0 0 3.5rem; min-height: 3.5rem; }
 .board-answer-overlay {
   position: absolute;

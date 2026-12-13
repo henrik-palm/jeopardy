@@ -7,7 +7,10 @@ export default function ResponseMedia({ responseMediaType, responseMediaUrl, aut
   if (staticOnly && responseMediaType !== 'image') return null;
   if (!responseMediaType || !responseMediaUrl) return null;
   if (controlId && responseMediaType !== 'image') {
-    return <div className="mt-3"><ClueMedia mediaType={responseMediaType} mediaUrl={responseMediaUrl} paused={!autoPlay} hideVideo={false} controlId={controlId} /></div>;
+    return <div className={responseMediaType === 'video' ? 'board-response-video mt-3' : 'mt-3'}>
+      <ClueMedia mediaType={responseMediaType} mediaUrl={responseMediaUrl} paused={!autoPlay} hideVideo={false}
+        controlId={controlId} useAnswerVideo />
+    </div>;
   }
   if (responseMediaType === 'image') {
     return <LoadingImage src={responseMediaUrl} alt="Correct answer" className="max-h-[50dvh] max-w-full rounded mx-auto mt-3" />;

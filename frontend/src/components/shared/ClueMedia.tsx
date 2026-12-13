@@ -1,9 +1,10 @@
 import type { MediaCommand } from '@shared/mediaControls';
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import type { Question } from '@shared/types';
 import { getYouTubeEmbedUrl } from '../../utils/media';
 import BoardAudio from '../../utils/BoardAudio';
 import LoadingImage from './LoadingImage';
+import { BoardMediaPlayers, silentMediaSource } from './BoardMediaPlayers';
 
 type Props = Pick<Question, 'mediaType' | 'mediaUrl'> & {
   controlId?: string;
@@ -15,17 +16,26 @@ type Props = Pick<Question, 'mediaType' | 'mediaUrl'> & {
   hideAudioPlayer?: boolean;
   onPlaying?: () => void;
   restartOnPlay?: boolean;
+  useAnswerVideo?: boolean;
 };
 
 // Keep players mounted during an answer so reopening the buzzers resumes
 // the clue from where it paused rather than replaying it from the start.
-export default function ClueMedia({ mediaType, mediaUrl, paused: gamePaused, hideVideo, controlId, onEnded, onPlaybackProblem, audioLabel = 'Clue audio', hideAudioPlayer = true, onPlaying, restartOnPlay = false }: Props) {
+export default function ClueMedia({ mediaType, mediaUrl, paused: gamePaused, hideVideo, controlId, onEnded, onPlaybackProblem, audioLabel = 'Clue audio', hideAudioPlayer = true, onPlaying, restartOnPlay = false, useAnswerVideo = false }: Props) {
   const [manuallyPaused, setManuallyPaused] = useState(restartOnPlay);
   const [audioMode, setAudioMode] = useState<'native' | 'buffered' | 'fallback'>('native');
   const [playbackProblem, setPlaybackProblem] = useState<string>();
   const playbackProblemRef = useRef<string>();
   const paused = gamePaused || manuallyPaused;
   const mediaRef = useRef<HTMLMediaElement | null>(null);
+  const players = useContext(BoardMediaPlayers);
+  // Narration and its paused clue song can both be mounted.
+  const audioPlayer = controlId?.endsWith(':recording') ? players?.recording : players?.audio;
+  const reusedMedia = mediaType === 'audio' && controlId && audioMode !== 'buffered'
+    ? audioPlayer
+    : useAnswerVideo && mediaType === 'video' ? players?.video : undefined;
+  const mediaParking = players?.parking;
+  const mediaSlot = useRef<HTMLDivElement>(null);
   const boardAudioRef = useRef<BoardAudio | null>(null);
   const playbackCallbacks = useRef({ onPlaying, onEnded, onPlaybackProblem });
   playbackCallbacks.current = { onPlaying, onEnded, onPlaybackProblem };
@@ -44,7 +54,7 @@ export default function ClueMedia({ mediaType, mediaUrl, paused: gamePaused, hid
 
   function reportPlayback() {
     if (!controlId) return;
-    const media = getMedia();
+    const media = mediaRef.current?.getAttribute('src') === silentMediaSource ? null : getMedia();
     window.dispatchEvent(new window.CustomEvent('board-media-status', { detail: {
       mediaId: controlId,
       playing: media ? !media.paused && !media.ended : youtubePlaying.current,
@@ -63,14 +73,17 @@ export default function ClueMedia({ mediaType, mediaUrl, paused: gamePaused, hid
   }
 
   function playbackStarted() {
+    if (mediaRef.current?.getAttribute('src') === silentMediaSource) return;
     reportProblem();
     playbackCallbacks.current.onPlaying?.();
   }
 
   async function playMedia(media: HTMLMediaElement | BoardAudio, cancelled: () => boolean) {
     try {
+      if (reusedMedia === media && mediaUrl && reusedMedia.getAttribute('src') !== mediaUrl) reusedMedia.src = mediaUrl;
       await media.play();
-      if (cancelled() && (youtubePaused.current || getMedia() !== media)) media.pause();
+      if (cancelled() && (youtubePaused.current || getMedia() !== media) &&
+          (media !== reusedMedia || mediaSlot.current?.contains(reusedMedia))) media.pause();
     } catch (error) {
       const errorName = (error as DOMException)?.name;
       if (cancelled() || getMedia() !== media || errorName === 'AbortError') return;
@@ -100,9 +113,49 @@ export default function ClueMedia({ mediaType, mediaUrl, paused: gamePaused, hid
   }, [audioMode, mediaUrl]);
 
   useEffect(() => {
+    const slot = mediaSlot.current;
+    if (!reusedMedia || !slot || !mediaUrl) return;
+
+    function mediaEnded() {
+      if (reusedMedia?.getAttribute('src') === mediaUrl) playbackCallbacks.current.onEnded?.();
+    }
+    function mediaFailed() {
+      if (reusedMedia?.getAttribute('src') !== mediaUrl) return;
+      reportProblem(mediaType === 'video' ? 'The video could not be played.' : 'The recording could not be played.');
+    }
+    slot.appendChild(reusedMedia);
+    mediaRef.current = reusedMedia;
+    if (mediaType === 'audio') {
+      reusedMedia.controls = !hideAudioPlayer;
+      reusedMedia.hidden = hideAudioPlayer;
+      reusedMedia.setAttribute('aria-label', audioLabel);
+    }
+    reusedMedia.className = mediaType === 'video'
+      ? 'w-full max-h-[60dvh] object-contain rounded'
+      : 'mb-6 w-full max-w-2xl';
+    reusedMedia.addEventListener('playing', playbackStarted);
+    reusedMedia.addEventListener('ended', mediaEnded);
+    reusedMedia.addEventListener('error', mediaFailed);
+    // In the lobby the speaker test starts only on command. Leave its player
+    // empty so the first board interaction can prime it with the silent track.
+    if (!restartOnPlay) reusedMedia.src = mediaUrl;
+    return () => {
+      reusedMedia.removeEventListener('playing', playbackStarted);
+      reusedMedia.removeEventListener('ended', mediaEnded);
+      reusedMedia.removeEventListener('error', mediaFailed);
+      mediaRef.current = null;
+      reusedMedia.pause();
+      reusedMedia.removeAttribute('src');
+      reusedMedia.load();
+      mediaParking?.current?.appendChild(reusedMedia);
+    };
+  }, [audioLabel, controlId, hideAudioPlayer, mediaParking, mediaType, mediaUrl, restartOnPlay, reusedMedia]);
+
+  useEffect(() => {
+    if (reusedMedia) return;
     const media = mediaRef.current;
     return () => media?.pause();
-  }, [mediaType, mediaUrl, audioMode]);
+  }, [mediaType, mediaUrl, audioMode, reusedMedia]);
 
   function sendYouTubeCommand(func: string, args: unknown[] = []) {
     youtubeRef.current?.contentWindow?.postMessage(JSON.stringify({ event: 'command', func, args }), 'https://www.youtube.com');
@@ -128,7 +181,7 @@ export default function ClueMedia({ mediaType, mediaUrl, paused: gamePaused, hid
     }
     syncYouTube();
     return () => { cancelled = true; };
-  }, [paused, mediaType, mediaUrl, audioMode]);
+  }, [paused, mediaType, mediaUrl, audioMode, reusedMedia]);
 
   // YouTube commands can arrive before the embedded player is ready. Listen
   // for its ready message as well as sending the command when props change.
@@ -203,7 +256,7 @@ export default function ClueMedia({ mediaType, mediaUrl, paused: gamePaused, hid
     }
     window.addEventListener('board-media-command', command);
     return () => window.removeEventListener('board-media-command', command);
-  }, [controlId, gamePaused, manuallyPaused, mediaType, audioMode, restartOnPlay]);
+  }, [controlId, gamePaused, manuallyPaused, mediaType, mediaUrl, audioMode, restartOnPlay, reusedMedia]);
 
   useEffect(() => {
     const media = getMedia();
@@ -212,7 +265,7 @@ export default function ClueMedia({ mediaType, mediaUrl, paused: gamePaused, hid
     for (const event of events) media.addEventListener(event, reportPlayback);
     reportPlayback();
     return () => { for (const event of events) media.removeEventListener(event, reportPlayback); };
-  }, [controlId, mediaType, mediaUrl, audioMode]);
+  }, [controlId, mediaType, mediaUrl, audioMode, reusedMedia]);
 
   useEffect(() => {
     if (!controlId || !['audio', 'video', 'youtube'].includes(mediaType ?? '')) return;
@@ -235,11 +288,13 @@ export default function ClueMedia({ mediaType, mediaUrl, paused: gamePaused, hid
   );
   if (mediaType === 'audio') {
     if (audioMode === 'buffered') return null;
+    if (reusedMedia) return <>{notice}<div ref={mediaSlot} hidden={hideAudioPlayer} /></>;
     return <>{notice}<audio ref={element => { mediaRef.current = element; }} src={mediaUrl} autoPlay={!paused} controls={!hideAudioPlayer} hidden={hideAudioPlayer} aria-label={audioLabel}
       onPlaying={playbackStarted} onEnded={onEnded} onError={() => reportProblem('The recording could not be played.')}
       className="mb-6 w-full max-w-2xl" /></>;
   }
   if (mediaType === 'video') {
+    if (reusedMedia) return <>{notice}<div ref={mediaSlot} className="board-answer-video-slot" /></>;
     return <>{notice}<video ref={element => { mediaRef.current = element; }} src={mediaUrl} autoPlay={!paused} playsInline controls
       onPlaying={playbackStarted} onError={() => reportProblem('The video could not be played.')}
       style={{ visibility: hideVideo ? 'hidden' : 'visible' }} aria-hidden={hideVideo} aria-label="Clue video" className="max-h-[60dvh] object-contain mb-6 rounded w-full" /></>;

@@ -5,7 +5,7 @@ import { getCompetitors } from '@shared/competitors';
 import ResponseMedia from '../components/shared/ResponseMedia';
 import QuestionClueMedia from '../components/shared/QuestionClueMedia';
 import BoardBuzzerDock from '../components/shared/BoardBuzzerDock';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useParams } from 'react-router-dom';
 import { socket } from '../socket';
 import { useGameStore } from '../store/gameStore';
@@ -16,6 +16,7 @@ import FinalBoardScreen from '../components/final/FinalBoardScreen';
 import LobbyBoardScreen from '../components/shared/LobbyBoardScreen';
 import Leaderboard from '../components/shared/Leaderboard';
 import SoundControl from '../components/shared/SoundControl';
+import { BoardMediaPlayers, silentMediaSource } from '../components/shared/BoardMediaPlayers';
 import { getRound, isRoundComplete } from '../utils/rounds';
 import { formatScore } from '../utils/format';
 import { useBoardImagePreload } from '../hooks/useBoardImagePreload';
@@ -27,6 +28,27 @@ export default function BoardView() {
   const [roomClosed, setRoomClosed] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [fullscreenError, setFullscreenError] = useState(false);
+
+  const mediaParking = useRef<HTMLDivElement>(null);
+  const [mediaPlayers] = useState(() => {
+    const video = document.createElement('video');
+    video.playsInline = true;
+    video.controls = true;
+    video.setAttribute('aria-label', 'Correct answer video');
+    return { video, audio: document.createElement('audio'), recording: document.createElement('audio') };
+  });
+  const primeMediaPlayers = useCallback(() => {
+    const parking = mediaParking.current;
+    if (!parking) return;
+    for (const player of Object.values(mediaPlayers)) {
+      if (player.hasAttribute('src')) continue;
+      if (!player.parentElement) parking.appendChild(player);
+      player.src = silentMediaSource;
+      void Promise.resolve(player.play()).catch(() => {
+        if (player.getAttribute('src') === silentMediaSource) player.removeAttribute('src');
+      });
+    }
+  }, [mediaPlayers]);
 
   useEffect(() => {
     function syncFullscreen() {
@@ -84,14 +106,17 @@ export default function BoardView() {
   return (
     <div ref={boardView} className="bg-jeopardy-dark [&:fullscreen]:overflow-auto">
       <div className="pointer-events-none fixed inset-x-0 top-0 z-[60]">
-        {!roomClosed && <SoundControl />}
+        {!roomClosed && <SoundControl onInteraction={primeMediaPlayers} />}
         {fullscreenError && (
           <p role="status" className="ml-auto mr-2 mt-2 w-fit rounded-md bg-jeopardy-dark px-3 py-2 text-sm text-white">
             Could not change fullscreen mode.
           </p>
         )}
       </div>
-      <BoardScreen roomClosed={roomClosed} onRoomClosed={setRoomClosed} fullscreenButton={fullscreenButton} />
+      <div hidden ref={mediaParking} />
+      <BoardMediaPlayers.Provider value={{ ...mediaPlayers, parking: mediaParking }}>
+        <BoardScreen roomClosed={roomClosed} onRoomClosed={setRoomClosed} fullscreenButton={fullscreenButton} />
+      </BoardMediaPlayers.Provider>
     </div>
   );
 }
@@ -304,7 +329,7 @@ function BoardScreen({ roomClosed, onRoomClosed, fullscreenButton }: {
       )}
 
       {/* Question overlay — shown only after the host reveals the clue */}
-      {showQuestion && !isDDSplash && (showQuestion.isDailyDouble ? gameState.dailyDoubleRevealed : gameState.clueVisible) && (
+      {!gameState.finalJeopardy && showQuestion && !isDDSplash && (showQuestion.isDailyDouble ? gameState.dailyDoubleRevealed : gameState.clueVisible) && (
         <div className="fixed inset-0 bg-jeopardy-blue z-40 overflow-hidden flip-in">
           <div className={`board-clue-content ${showQuestion.isDailyDouble ? 'board-clue-content--solo' : ''}`}>
           <div className={`my-auto flex w-full shrink-0 flex-col items-center ${showQuestion.mediaType === 'image' ? 'board-clue-with-image' : ''} ${gameState.responseVisible ? 'board-clue-content--answered' : ''}`}>
