@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client';
 import { JSDOM } from 'jsdom';
 import ClueMedia from '../src/components/shared/ClueMedia';
 import FinalClueMedia from '../src/components/final/FinalClueMedia';
+import ResponseMedia from '../src/components/shared/ResponseMedia';
 import { enableSounds } from '../src/utils/sounds';
 import type { FinalPublicState } from '../../backend/src/shared/types';
 
@@ -113,7 +114,7 @@ test('remote clue audio falls back to the unlocked board audio context when nati
   window.addEventListener('board-media-status', event => statuses.push((event as CustomEvent).detail));
   const render = (paused: boolean) => act(async () => root.render(
     <ClueMedia mediaType="audio" mediaUrl="/clue.mp3" paused={paused} hideVideo={false} controlId="song:clue"
-      useBoardAudioWhenBlocked onEnded={() => ended++} onPlaybackProblem={problem => problems.push(problem)} />,
+      onEnded={() => ended++} onPlaybackProblem={problem => problems.push(problem)} />,
   ));
   const send = (action: string, value?: number) => act(async () => window.dispatchEvent(new dom.window.CustomEvent(
     'board-media-command', { detail: { mediaId: 'song:clue', action, value } },
@@ -157,6 +158,16 @@ test('remote clue audio falls back to the unlocked board audio context when nati
     const recordingFinished = sources.at(-1)!.onended!;
     await act(async () => recordingFinished());
     assert.deepEqual(recordingsEnded, ['recording-1']);
+
+    await act(async () => root.render(<FinalClueMedia finalJeopardy={{
+      ...finalClue, clueRecordingId: null, mediaType: 'audio', mediaUrl: '/final-clue.mp3',
+    }} />));
+    assert.equal(statuses.at(-1)?.playing, true);
+
+    await act(async () => root.render(<ResponseMedia responseMediaType="audio" responseMediaUrl="/answer.mp3"
+      autoPlay controlId="final:response" />));
+    assert.deepEqual(fetchedAudio, ['/clue.mp3', '/recording.mp3', '/final-clue.mp3', '/answer.mp3']);
+    assert.equal(statuses.at(-1)?.playing, true);
   } finally {
     await act(async () => root.unmount());
     dom.window.close();
@@ -253,6 +264,54 @@ for (const mediaType of ['audio', 'video', 'youtube'] as const) {
       const beforeUnmountCommand = commands.length;
       await send('play');
       assert.equal(commands.length, beforeUnmountCommand);
+    } finally {
+      await act(async () => root.unmount());
+      dom.window.close();
+      Object.assign(globalThis, old);
+    }
+  });
+}
+
+for (const mediaType of ['video', 'youtube'] as const) {
+  test(`blocked ${mediaType} autoplay reports how to start playback and clears when playback begins`, async () => {
+    const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost' });
+    const old = { window: globalThis.window, document: globalThis.document };
+    Object.assign(globalThis, { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true });
+    const root = createRoot(document.getElementById('root')!);
+    const statuses: Array<{ error?: string }> = [];
+    window.addEventListener('board-media-status', event => statuses.push((event as CustomEvent).detail));
+    let blocked = true;
+    dom.window.HTMLMediaElement.prototype.play = async function () {
+      if (blocked) throw new dom.window.DOMException('Blocked', 'NotAllowedError');
+      this.dispatchEvent(new dom.window.Event('playing'));
+    };
+    dom.window.HTMLMediaElement.prototype.pause = () => {};
+    try {
+      await act(async () => root.render(<ClueMedia mediaType={mediaType}
+        mediaUrl={mediaType === 'video' ? '/clip.mp4' : 'https://youtu.be/dQw4w9WgXcQ'}
+        controlId="q:clue" paused={false} hideVideo={false} />));
+      if (mediaType === 'youtube') {
+        const frame = document.querySelector('iframe')!;
+        const commands: Array<{ func: string; args: unknown[] }> = [];
+        frame.contentWindow!.postMessage = (message: string) => commands.push(JSON.parse(message));
+        const send = (data: object) => act(async () => window.dispatchEvent(new dom.window.MessageEvent('message', {
+          origin: 'https://www.youtube.com', source: frame.contentWindow, data: JSON.stringify(data),
+        })));
+        await send({ event: 'onReady' });
+        assert.ok(commands.some(command => command.func === 'addEventListener' && command.args[0] === 'onAutoplayBlocked'));
+        await send({ event: 'onAutoplayBlocked' });
+        assert.match(document.querySelector('[role=status]')!.textContent!, /YouTube player on the board/);
+        assert.match(statuses.at(-1)?.error ?? '', /YouTube player on the board/);
+        await send({ event: 'onStateChange', info: 1 });
+      } else {
+        assert.match(statuses.at(-1)?.error ?? '', /start the video/);
+        blocked = false;
+        const play = document.querySelector('button')!;
+        assert.equal(play.textContent, 'Play video');
+        await act(async () => play.click());
+      }
+      assert.equal(document.querySelector('[role=status]'), null);
+      assert.equal(statuses.at(-1)?.error, undefined);
     } finally {
       await act(async () => root.unmount());
       dom.window.close();

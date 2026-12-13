@@ -11,7 +11,6 @@ export default function FinalClueMedia({ finalJeopardy: fj, onRecordingEnded }: 
     {reading && <div className="mb-4">
       <ClueMedia key={fj.clueRecordingId} mediaType="audio" mediaUrl={fj.clueAudioUrl}
         controlId="final:recording" audioLabel="Clue recording" paused={false} hideVideo={false}
-        useBoardAudioWhenBlocked
         onPlaybackProblem={message => setProblem(message.startsWith('Press play')
           ? 'Press play on the board or host to start the recording.'
           : 'The recording could not be played. Start the answer timer from the host to continue.')}

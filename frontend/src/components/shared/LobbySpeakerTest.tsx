@@ -1,97 +1,48 @@
-import { useEffect, useRef, useState } from 'react';
-import { SPEAKER_TEST_MEDIA_ID, type MediaCommand, type MediaPlaybackStatus } from '@shared/mediaControls';
+import { useEffect, useState } from 'react';
+import { SPEAKER_TEST_MEDIA_ID, type MediaPlaybackStatus } from '@shared/mediaControls';
 import { SOCKET_EVENTS } from '@shared/socketEvents';
 import { socket } from '../../socket';
 
-const BLOCKED_MESSAGE = 'Click anywhere on the board view to enable sound, then try again.';
+import ClueMedia from './ClueMedia';
 
 // Only the projected board produces sound. The host uses the same command and
 // status relay as clue media, so the test checks the speakers used during play.
 export default function LobbySpeakerTest({ roomCode }: { roomCode?: string }) {
-  const audioRef = useRef<HTMLAudioElement>(null);
-  const errorRef = useRef<string>();
   const [status, setStatus] = useState<MediaPlaybackStatus | null>(null);
 
-  function report() {
-    const audio = audioRef.current;
-    if (!audio) return;
-    const next = { mediaId: SPEAKER_TEST_MEDIA_ID, playing: !audio.paused && !audio.ended, error: errorRef.current };
-    setStatus(next);
-    window.dispatchEvent(new window.CustomEvent('board-media-status', { detail: next }));
-  }
-
-  function stop() {
-    const audio = audioRef.current;
-    if (!audio) return;
-    audio.pause();
-    audio.currentTime = 0;
-    errorRef.current = undefined;
-    report();
-  }
-
-  function play() {
-    const audio = audioRef.current;
-    if (!audio) return;
-    errorRef.current = undefined;
-    audio.currentTime = 0;
-    void audio.play().then(report).catch(error => {
-      // A stop or lobby exit can interrupt a pending play request.
-      if (error?.name === 'AbortError') return;
-      errorRef.current = error?.name === 'NotAllowedError' ? BLOCKED_MESSAGE : 'The speaker test could not be played. Try again.';
-      report();
-    });
-  }
-
   useEffect(() => {
-    if (roomCode) {
-      function update(next: MediaPlaybackStatus) {
-        if (next.mediaId === SPEAKER_TEST_MEDIA_ID) setStatus(next);
-      }
-      function requestStatus() {
-        socket.emit(SOCKET_EVENTS.HOST_MEDIA_COMMAND, { roomCode, mediaId: SPEAKER_TEST_MEDIA_ID, action: 'status' });
-      }
-      socket.on(SOCKET_EVENTS.BOARD_MEDIA_STATUS, update);
-      socket.on('connect', requestStatus);
-      requestStatus();
-      return () => {
-        socket.off(SOCKET_EVENTS.BOARD_MEDIA_STATUS, update);
-        socket.off('connect', requestStatus);
-      };
+    if (!roomCode) return;
+    function update(next: MediaPlaybackStatus) {
+      if (next.mediaId === SPEAKER_TEST_MEDIA_ID) setStatus(next);
     }
-    const audio = audioRef.current;
-    function command(event: Event) {
-      const detail = (event as CustomEvent<MediaCommand>).detail;
-      if (detail.mediaId !== SPEAKER_TEST_MEDIA_ID) return;
-      if (detail.action === 'play') play();
-      else if (detail.action === 'pause') stop();
-      else if (detail.action === 'status') report();
+    function requestStatus() {
+      socket.emit(SOCKET_EVENTS.HOST_MEDIA_COMMAND, { roomCode, mediaId: SPEAKER_TEST_MEDIA_ID, action: 'status' });
     }
-    window.addEventListener('board-media-command', command);
-    report();
+    socket.on(SOCKET_EVENTS.BOARD_MEDIA_STATUS, update);
+    socket.on('connect', requestStatus);
+    requestStatus();
     return () => {
-      window.removeEventListener('board-media-command', command);
-      audio?.pause();
+      socket.off(SOCKET_EVENTS.BOARD_MEDIA_STATUS, update);
+      socket.off('connect', requestStatus);
     };
   }, [roomCode]);
 
-  function send(action: 'play' | 'pause') {
-    if (roomCode) {
-      socket.emit(SOCKET_EVENTS.HOST_MEDIA_COMMAND, { roomCode, mediaId: SPEAKER_TEST_MEDIA_ID, action });
-    } else if (action === 'play') play();
-    else stop();
-  }
+  if (!roomCode) return (
+    <ClueMedia mediaType="audio" mediaUrl="/audio/speaker-test-da.mp3" audioLabel="Speaker test recording"
+      controlId={SPEAKER_TEST_MEDIA_ID} paused={false} hideVideo={false} restartOnPlay />
+  );
 
-  if (!roomCode) return <audio ref={audioRef} src="/audio/speaker-test-da.mp3" preload="none" hidden aria-label="Speaker test recording"
-    onPlaying={report} onPause={report} onEnded={report} onError={() => {
-      errorRef.current = 'The speaker test recording could not be loaded. Try again.';
-      report();
-    }} />;
+  function play() {
+    socket.emit(SOCKET_EVENTS.HOST_MEDIA_COMMAND, { roomCode, mediaId: SPEAKER_TEST_MEDIA_ID, action: 'play' });
+  }
 
   return <section aria-label="Lobby speaker test" className="rounded-xl border border-gray-700 bg-gray-900 p-4 space-y-3">
     <h2 className="text-xl font-bold text-jeopardy-gold">Speaker test</h2>
     <div className="flex flex-wrap gap-2">
-      <button className="btn-primary text-sm" onClick={() => send('play')}>{status?.playing ? 'Replay speaker test' : 'Test speakers'}</button>
+      <button className="btn-primary text-sm" onClick={play}>{status?.playing ? 'Replay speaker test' : 'Test speakers'}</button>
     </div>
-    {status?.error && <p role="status" className="text-sm text-amber-300">{status.error}</p>}
+    {status?.error && <p role="status" className="text-sm text-amber-300">
+      {status.error.startsWith('Press play') ? 'Press Play audio on the board to start the speaker test.' : status.error}
+    </p>}
   </section>;
 }
