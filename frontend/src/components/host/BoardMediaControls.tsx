@@ -75,6 +75,7 @@ function MediaPlayerControls({ roomCode, mediaId, answering, type, url }: {
     <section className="mb-4 shrink-0 overflow-hidden rounded-2xl border border-white/10 bg-gradient-to-br from-slate-800 to-gray-950 p-4 shadow-lg" aria-label="Board media controls">
       <div className="mb-2 text-xs text-gray-400">Board playback · muted preview</div>
       <BoardMediaPreview type={type} url={url} status={status} />
+      {!answering && status?.error && <p role="status" className="mb-2 text-sm text-amber-300">{status.error}</p>}
       {status?.duration !== undefined && status.duration > 0 && <input type="range" min={0} max={status.duration}
         step={0.1} value={Math.min(status.currentTime ?? 0, status.duration)} aria-label="Board playback position"
         className="mb-3 w-full accent-yellow-400" onChange={event => send('seekTo', Number(event.target.value))} />}

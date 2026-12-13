@@ -22,7 +22,6 @@ export default function QuestionClueMedia({ question, gameState, roomCode }: {
     {reading && <div className="mb-4 w-full max-w-2xl text-center">
       <ClueMedia key={gameState.clueRecordingId ?? question.id} mediaType="audio" mediaUrl={question.clueAudioUrl}
         controlId={`${question.id}:recording`} audioLabel="Clue recording" paused={false} hideVideo={false} hideAudioPlayer
-        useBoardAudioWhenBlocked
         onPlaybackProblem={setProblem}
         onPlaying={() => setProblem('')}
         onEnded={() => {
@@ -35,7 +34,6 @@ export default function QuestionClueMedia({ question, gameState, roomCode }: {
       paused={reading || (!!gatedAudio && !waitingForAudio) || (!gameState.responseVisible && !!gameState.buzzedPlayerId)}
       onPlaying={() => setProblem('')}
       onPlaybackProblem={question.mediaType === 'audio' ? setProblem : undefined}
-      useBoardAudioWhenBlocked
       onEnded={() => {
         if (waitingForAudio && !reading && gameState.clueAudioPlaybackId) socket.emit(SOCKET_EVENTS.HOST_CLUE_AUDIO_ENDED, {
           roomCode, questionId: question.id, playbackId: gameState.clueAudioPlaybackId,

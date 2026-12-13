@@ -20,7 +20,7 @@ test('speaker test plays only on the board, supports replay/stop and reports pla
   const testDir = dirname(fileURLToPath(import.meta.url));
   const tempDir = await mkdtemp(join(testDir, '.speaker-test-'));
   const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost' });
-  const old = { window: globalThis.window, document: globalThis.document };
+  const old = { window: globalThis.window, document: globalThis.document, AudioContext: globalThis.AudioContext, fetch: globalThis.fetch };
   Object.assign(globalThis, { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true });
   let plays = 0;
   let pauses = 0;
@@ -93,7 +93,7 @@ test('speaker test plays only on the board, supports replay/stop and reports pla
     assert.equal(audio.currentTime, 0);
     blocked = true;
     await click('host', 'Test speakers');
-    assert.match(document.querySelector('#host [role="status"]')!.textContent!, /Click anywhere on the board view/);
+    assert.match(document.querySelector('#host [role="status"]')!.textContent!, /Press Play audio on the board/);
     blocked = false;
     await click('host', 'Test speakers');
     assert.equal(document.querySelector('#host [role="status"]'), null);
@@ -109,6 +109,39 @@ test('speaker test plays only on the board, supports replay/stop and reports pla
     await command('play');
     assert.equal(plays, previousPlays, 'unmount removes the command listener');
     assert.equal(listeners.size, 0);
+
+    let decodedStarts = 0;
+    let decodedStops = 0;
+    class Context extends EventTarget {
+      state = 'running';
+      currentTime = 0;
+      destination = {};
+      createGain() { return { gain: { value: 1 }, connect() {} }; }
+      async decodeAudioData() { return { duration: 10 }; }
+      createBufferSource() {
+        return {
+          connect() {}, disconnect() {},
+          start() { decodedStarts++; },
+          stop() { decodedStops++; },
+        };
+      }
+    }
+    Object.assign(globalThis, {
+      AudioContext: Context,
+      fetch: async (url: string) => {
+        assert.equal(url, '/audio/speaker-test-da.mp3');
+        return new Response(new Uint8Array([1]));
+      },
+    });
+    blocked = true;
+    await render();
+    await click('host', 'Test speakers');
+    assert.equal(decodedStarts, 1, 'starts through Web Audio after an autoplay rejection');
+    assert.equal(document.querySelector('#host [role=status]'), null);
+    await click('host', 'Replay speaker test');
+    assert.equal(decodedStarts, 2);
+    await render(false, false);
+    assert.equal(decodedStops, 2, 'replay and lobby exit stop their respective sources');
   } finally {
     await act(async () => root.unmount());
     dom.window.close();
