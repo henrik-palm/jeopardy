@@ -103,10 +103,7 @@ export default function ActiveQuestionPanel({
             {mobile && <p className="mt-1 text-center text-xs text-slate-300">Incorrect reopens buzzers</p>}
           </div>
         ) : responseVisible ? (
-          <div className={onCancel ? 'grid grid-cols-2 gap-2' : undefined}>
-            <button className={primary} onClick={onClose}>Close Question<span className="host-desktop-shortcut"> (Space)</span></button>
-            {returnToBoard}
-          </div>
+          <button className={primary} onClick={onClose}>Close Question<span className="host-desktop-shortcut"> (Space)</span></button>
         ) : buzzerState === 'idle' && !judged ? (
           <>
             <button className={primary} onClick={onEnableBuzzer}>{readingClue ? 'Skip Recording & Open Buzzers' : playingClip ? 'Skip Audio & Open Buzzers' : 'Open Buzzers'}<span className="host-desktop-shortcut"> (Space)</span></button>
@@ -169,7 +166,7 @@ export default function ActiveQuestionPanel({
 
       </details>}
         {mediaControls}
-        {(!responseVisible || pendingAnswer) && <details className="host-disclosure text-sm text-slate-300">
+        {(!responseVisible || pendingAnswer || onCancel) && <details className="host-disclosure text-sm text-slate-300">
           <summary>More controls</summary>
           <div className="mt-2 grid grid-cols-2 gap-2">
             {clueVisible && !responseVisible && <>
@@ -178,7 +175,7 @@ export default function ActiveQuestionPanel({
                 title="Cancel the current buzz and clear the buzz results without changing scores, then reopen buzzers."
                 onClick={onResetBuzzer}>Reset Buzzers</button>
             </>}
-            {!responseVisible && <div className={onCancel ? 'col-span-2 grid grid-cols-2 gap-2' : undefined}>
+            {(!responseVisible || onCancel) && <div className={onCancel ? 'col-span-2 grid grid-cols-2 gap-2' : undefined}>
               <button className="btn-danger w-full text-sm disabled:opacity-40 disabled:cursor-not-allowed"
                 disabled={pendingAnswer} onClick={onClose}>Close Question</button>
               {returnToBoard}
