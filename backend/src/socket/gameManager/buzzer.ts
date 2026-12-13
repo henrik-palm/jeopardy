@@ -87,13 +87,25 @@ export function closeQuestion(roomCode: string): boolean {
   if (session.activeQuestionId) {
     session.answeredQuestions.push(session.activeQuestionId);
   }
+  clearActiveQuestion(session);
+  return true;
+}
+
+export function cancelQuestion(roomCode: string): boolean {
+  const session = sessions.get(roomCode);
+  if (!session?.activeQuestionId || session.phase !== 'playing' || session.finalJeopardy) return false;
+  if (hasPendingAnswer(session) || session.dailyDouble) return false;
+  clearActiveQuestion(session);
+  return true;
+}
+
+function clearActiveQuestion(session: GameState) {
   session.activeQuestionId = null;
   resetBuzzerFields(session, { buzzerState: 'idle', clearLockouts: true });
   session.clueVisible = false;
   session.dailyDoubleRevealed = false;
   session.responseVisible = false;
   session.dailyDouble = null;
-  return true;
 }
 
 export function enableBuzzer(roomCode: string): boolean {

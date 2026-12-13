@@ -484,6 +484,7 @@ function HostSession({ boardId }: { boardId: string }) {
       onAward={awardPoints}
       onMarkWrong={markWrongAndReopen}
       onClose={closeQuestion}
+      onCancel={mobile && !hasPendingAnswer(gameState) ? () => runCommand(SOCKET_EVENTS.HOST_CANCEL_QUESTION) : undefined}
     />
   ) : null;
 

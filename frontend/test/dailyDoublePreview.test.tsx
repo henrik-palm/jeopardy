@@ -57,12 +57,13 @@ test('projected Daily Double waits for activation before announcing or showing t
     await update();
     assert.doesNotMatch(document.body.textContent!, /DOUBLE!|Secret clue/);
     assert.equal(announcements, 0);
-    gm.openQuestion(state.roomCode, 'other', false);
+    assert.equal(gm.cancelQuestion(state.roomCode), true);
     await update();
     assert.deepEqual(state.answeredQuestions, []);
     gm.openQuestion(state.roomCode, 'dd', true);
     await update();
     gm.startDailyDoubleWager(state.roomCode, player.id, 200, false);
+    assert.equal(gm.cancelQuestion(state.roomCode), false);
     await update();
     assert.match(document.body.textContent!, /DOUBLE!/);
     assert.doesNotMatch(document.body.textContent!, /Secret clue/);

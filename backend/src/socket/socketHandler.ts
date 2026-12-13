@@ -450,6 +450,13 @@ export function registerSocketHandlers(io: Server) {
       ack?.({ ok: true });
     });
 
+    onHost(socket, SOCKET_EVENTS.HOST_CANCEL_QUESTION, ({ roomCode }: { roomCode: string }, ack) => {
+      if (!gm.cancelQuestion(roomCode)) return ack?.(hostActionUnavailable);
+      buzzOpenedAt.delete(roomCode);
+      io.to(roomCode).emit(SOCKET_EVENTS.GAME_STATE, gm.getSession(roomCode));
+      ack?.({ ok: true });
+    });
+
     // ── HOST: close/dismiss a question ───────────────────────────────────
     // After closing, auto-ends the game only when the just-completed round
     // was the last one AND the board has no Final Jeopardy configured — with

@@ -29,6 +29,7 @@ export default function ActiveQuestionPanel({
   onAward,
   onMarkWrong,
   onClose,
+  onCancel,
   category,
   statusContent,
   mediaControls,
@@ -57,6 +58,7 @@ export default function ActiveQuestionPanel({
   onAward: (playerId: string, correct: boolean) => void;
   onMarkWrong: (playerId: string) => void;
   onClose: () => void;
+  onCancel?: () => void;
 }) {
   const mobile = useMobileHost();
   const actionsRef = useRef<HTMLDivElement>(null);
@@ -161,7 +163,7 @@ export default function ActiveQuestionPanel({
 
       </details>}
         {mediaControls}
-        {(!responseVisible || pendingAnswer) && <details className="host-disclosure text-sm text-slate-300">
+        {(!responseVisible || pendingAnswer || onCancel) && <details className="host-disclosure text-sm text-slate-300">
           <summary>More controls</summary>
           <div className="mt-2 grid grid-cols-2 gap-2">
             {clueVisible && !responseVisible && <>
@@ -172,6 +174,8 @@ export default function ActiveQuestionPanel({
             </>}
             {!responseVisible && <button className="btn-danger text-sm disabled:opacity-40 disabled:cursor-not-allowed"
               disabled={pendingAnswer} onClick={onClose}>Close Question</button>}
+            {onCancel && <button type="button" className="btn-ghost col-span-2 min-h-12 text-sm"
+              onClick={onCancel}>Return to board without closing</button>}
           </div>
           {pendingAnswer && <p className="mt-2 text-xs text-yellow-300">Judge the current answer or reset buzzers before closing.</p>}
         </details>}
