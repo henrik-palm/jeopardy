@@ -16,6 +16,7 @@ export default function QuestionClueMedia({ question, gameState, roomCode }: {
   const activeMediaId = `${question.id}:${reading ? 'recording' : 'clue'}`;
   const showMedia = !gameState.responseVisible || !question.responseMediaUrl ||
     !['audio', 'video', 'youtube'].includes(question.responseMediaType ?? '') || question.mediaType === 'image';
+  const showAudioProblem = reading || (showMedia && question.mediaType === 'audio' && (!gatedAudio || waitingForAudio));
 
   return <>
     {reading && <div className="mb-4 w-full max-w-2xl text-center">
@@ -32,15 +33,16 @@ export default function QuestionClueMedia({ question, gameState, roomCode }: {
     {showMedia && <ClueMedia controlId={`${question.id}:clue`} key={`${question.id}:${question.mediaUrl}`} {...question}
       paused={reading || (!!gatedAudio && !waitingForAudio) || (!gameState.responseVisible && !!gameState.buzzedPlayerId)}
       onPlaying={() => setProblem('')}
-      onPlaybackProblem={waitingForAudio ? setProblem : undefined}
+      onPlaybackProblem={question.mediaType === 'audio' ? setProblem : undefined}
+      useBoardAudioWhenBlocked
       onEnded={() => {
         if (waitingForAudio && !reading && gameState.clueAudioPlaybackId) socket.emit(SOCKET_EVENTS.HOST_CLUE_AUDIO_ENDED, {
           roomCode, questionId: question.id, playbackId: gameState.clueAudioPlaybackId,
         });
       }}
       hideVideo={!!gameState.buzzedPlayerId && !gameState.responseVisible} />}
-    {(reading || waitingForAudio) && problem && <p role="alert" className="text-sm text-yellow-300">{problem}</p>}
-    {(reading || waitingForAudio) && problem.startsWith('Press play') && <button className="btn-ghost mt-2" onClick={() => {
+    {showAudioProblem && problem && <p role="alert" className="text-sm text-yellow-300">{problem}</p>}
+    {showAudioProblem && problem.startsWith('Press play') && <button className="btn-ghost mt-2" onClick={() => {
       window.dispatchEvent(new CustomEvent('board-media-command', { detail: { mediaId: activeMediaId, action: 'play' } }));
     }}>{reading ? 'Play recording' : 'Play clip'}</button>}
   </>;
