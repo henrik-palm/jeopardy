@@ -295,7 +295,7 @@ export default function ClueMedia({ mediaType, mediaUrl, paused: gamePaused, hid
   }
   if (mediaType === 'video') {
     if (reusedMedia) return <>{notice}<div ref={mediaSlot} className="board-answer-video-slot" /></>;
-    return <>{notice}<video ref={element => { mediaRef.current = element; }} src={mediaUrl} autoPlay={!paused} playsInline controls
+    return <>{notice}<video ref={element => { mediaRef.current = element; }} src={mediaUrl} autoPlay={!paused} playsInline controls={!controlId}
       onPlaying={playbackStarted} onError={() => reportProblem('The video could not be played.')}
       style={{ visibility: hideVideo ? 'hidden' : 'visible' }} aria-hidden={hideVideo} aria-label="Clue video" className="max-h-[60dvh] object-contain mb-6 rounded w-full" /></>;
   }

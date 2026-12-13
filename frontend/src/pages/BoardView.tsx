@@ -33,7 +33,6 @@ export default function BoardView() {
   const [mediaPlayers] = useState(() => {
     const video = document.createElement('video');
     video.playsInline = true;
-    video.controls = true;
     video.setAttribute('aria-label', 'Correct answer video');
     return { video, audio: document.createElement('audio'), recording: document.createElement('audio') };
   });

@@ -351,6 +351,7 @@ test('board lobby, host readiness and phones follow the explicit start transitio
     for (let reveal = 0; reveal < 2; reveal++) {
       await act(async () => handlers.get(E.GAME_STATE)!({ ...structuredClone(state), clueVisible: true, responseVisible: true }));
       assert.equal(document.querySelector('.board-answer-video-slot video'), primedVideo);
+      assert.equal(primedVideo.controls, false);
       assert.equal(plays.get('/answer.mp4')?.at(-1), primedVideo);
       assert.equal(plays.get('/answer.mp4')?.length, reveal + 1);
       await broadcast();
