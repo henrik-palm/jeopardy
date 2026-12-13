@@ -19,25 +19,25 @@ test('board lobby, host readiness and phones follow the explicit start transitio
   const originalFetch = globalThis.fetch;
   dom.window.HTMLMediaElement.prototype.pause = () => {};
   dom.window.HTMLMediaElement.prototype.load = () => {};
-  const primedVideos = new WeakSet<HTMLMediaElement>();
-  const responsePlays: HTMLMediaElement[] = [];
+  const primedPlayers = new WeakSet<HTMLMediaElement>();
+  const plays = new Map<string, HTMLMediaElement[]>();
   dom.window.HTMLMediaElement.prototype.play = async function () {
     const source = this.getAttribute('src');
-    if (source?.startsWith('data:audio/wav')) primedVideos.add(this);
-    if (source === '/answer.mp4') {
-      if (!primedVideos.has(this)) throw new dom.window.DOMException('A user gesture is required', 'NotAllowedError');
-      responsePlays.push(this);
+    if (source?.startsWith('data:audio/wav')) primedPlayers.add(this);
+    if (source && ['/answer.mp4', '/song.m4a', '/narration.mp3', '/audio/speaker-test-da.mp3'].includes(source)) {
+      if (!primedPlayers.has(this)) throw new dom.window.DOMException('A user gesture is required', 'NotAllowedError');
+      plays.set(source, [...(plays.get(source) ?? []), this]);
     }
   };
   Object.assign(globalThis, { window: dom.window, document: dom.window.document,
-    localStorage: dom.window.localStorage, HTMLElement: dom.window.HTMLElement,
+    localStorage: dom.window.localStorage, HTMLElement: dom.window.HTMLElement, CustomEvent: dom.window.CustomEvent,
     IS_REACT_ACT_ENVIRONMENT: true, requestAnimationFrame: () => 1, cancelAnimationFrame: () => {},
   });
   const { createRoot } = await import('react-dom/client');
   const { MemoryRouter, Route, Routes } = await import('react-router-dom');
   const state = gm.createSession('board');
   const room = state.roomCode;
-  const board = { id: 'board', name: 'Lobby test', rounds: [{ id: 'round', pointValues: [200], categories: [{ id: 'cat', name: 'Test category', questions: [{ id: 'clue', value: 200, clue: 'Clue', response: 'Answer', responseMediaType: 'video', responseMediaUrl: '/answer.mp4' }] }] }], finalJeopardy: { category: 'Final', clue: 'Clue', response: 'Answer' } };
+  const board = { id: 'board', name: 'Lobby test', rounds: [{ id: 'round', pointValues: [200], categories: [{ id: 'cat', name: 'Test category', questions: [{ id: 'clue', value: 200, clue: 'Clue', response: 'Answer', mediaType: 'audio', mediaUrl: '/song.m4a', clueAudioUrl: '/narration.mp3', responseMediaType: 'video', responseMediaUrl: '/answer.mp4' }] }] }], finalJeopardy: { category: 'Final', clue: 'Clue', response: 'Answer' } };
   globalThis.fetch = async () => new Response(JSON.stringify(board));
   const handlers = new Map<string, (...args: any[]) => void>();
   const emitted: string[] = [];
@@ -311,6 +311,10 @@ test('board lobby, host readiness and phones follow the explicit start transitio
     assert.equal(fullscreenButton(), null);
     assert.equal(control('Exit fullscreen'), undefined);
     assert.doesNotMatch(document.body.textContent!, /Sound is not enabled/);
+    const primedSongPlayer = document.querySelector<HTMLAudioElement>('audio[aria-label="Speaker test recording"]')!;
+    assert.ok(primedPlayers.has(primedSongPlayer));
+    await act(async () => handlers.get(E.BOARD_MEDIA_COMMAND)!({ mediaId: 'lobby:speaker-test', action: 'play' }));
+    assert.deepEqual(plays.get('/audio/speaker-test-da.mp3'), [primedSongPlayer]);
     await broadcast();
     assert.equal(document.fullscreenElement, fullscreenBoard);
     assert.match(fullscreenBoard.textContent!, /Test category/);
@@ -332,12 +336,23 @@ test('board lobby, host readiness and phones follow the explicit start transitio
     await broadcast();
     assert.equal(intro.stops, 2, 'selecting the first clue stops the intro');
     const primedVideo = document.querySelector<HTMLVideoElement>('video[aria-label="Correct answer video"]')!;
-    assert.ok(primedVideos.has(primedVideo), 'the lobby tap primes a video before the answer is revealed');
+    assert.ok(primedPlayers.has(primedVideo), 'the lobby tap primes a video before the answer is revealed');
+    const clueState = { ...structuredClone(state), clueVisible: true };
+    await act(async () => handlers.get(E.GAME_STATE)!({ ...clueState, clueRecordingId: 'recording-1' }));
+    const narrator = document.querySelector<HTMLAudioElement>('audio[aria-label="Clue recording"]')!;
+    assert.ok(primedPlayers.has(narrator));
+    assert.deepEqual(plays.get('/narration.mp3'), [narrator]);
+    assert.equal(plays.has('/song.m4a'), false, 'the song waits for narration');
+    const beforeRecordingEnds = emitted.length;
+    await act(async () => narrator.dispatchEvent(new dom.window.Event('ended')));
+    assert.ok(emitted.slice(beforeRecordingEnds).includes(E.HOST_CLUE_RECORDING_ENDED));
+    await act(async () => handlers.get(E.GAME_STATE)!(clueState));
+    assert.deepEqual(plays.get('/song.m4a'), [primedSongPlayer]);
     for (let reveal = 0; reveal < 2; reveal++) {
       await act(async () => handlers.get(E.GAME_STATE)!({ ...structuredClone(state), clueVisible: true, responseVisible: true }));
       assert.equal(document.querySelector('.board-answer-video-slot video'), primedVideo);
-      assert.equal(responsePlays.at(-1), primedVideo);
-      assert.equal(responsePlays.length, reveal + 1);
+      assert.equal(plays.get('/answer.mp4')?.at(-1), primedVideo);
+      assert.equal(plays.get('/answer.mp4')?.length, reveal + 1);
       await broadcast();
       assert.equal(primedVideo.getAttribute('src'), null, 'closing the response unloads the clip');
     }

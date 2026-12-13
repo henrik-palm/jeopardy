@@ -16,7 +16,7 @@ import FinalBoardScreen from '../components/final/FinalBoardScreen';
 import LobbyBoardScreen from '../components/shared/LobbyBoardScreen';
 import Leaderboard from '../components/shared/Leaderboard';
 import SoundControl from '../components/shared/SoundControl';
-import { BoardAnswerVideo, silentVideoSource } from '../components/shared/BoardAnswerVideo';
+import { BoardMediaPlayers, silentMediaSource } from '../components/shared/BoardMediaPlayers';
 import { getRound, isRoundComplete } from '../utils/rounds';
 import { formatScore } from '../utils/format';
 import { useBoardImagePreload } from '../hooks/useBoardImagePreload';
@@ -29,23 +29,26 @@ export default function BoardView() {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [fullscreenError, setFullscreenError] = useState(false);
 
-  const videoParking = useRef<HTMLDivElement>(null);
-  const [answerVideo] = useState(() => {
+  const mediaParking = useRef<HTMLDivElement>(null);
+  const [mediaPlayers] = useState(() => {
     const video = document.createElement('video');
     video.playsInline = true;
     video.controls = true;
     video.setAttribute('aria-label', 'Correct answer video');
-    return video;
+    return { video, audio: document.createElement('audio'), recording: document.createElement('audio') };
   });
-  const primeAnswerVideo = useCallback(() => {
-    const parking = videoParking.current;
-    if (!parking || answerVideo.hasAttribute('src')) return;
-    parking.appendChild(answerVideo);
-    answerVideo.src = silentVideoSource;
-    void Promise.resolve(answerVideo.play()).catch(() => {
-      if (answerVideo.parentElement === parking) answerVideo.removeAttribute('src');
-    });
-  }, [answerVideo]);
+  const primeMediaPlayers = useCallback(() => {
+    const parking = mediaParking.current;
+    if (!parking) return;
+    for (const player of Object.values(mediaPlayers)) {
+      if (player.hasAttribute('src')) continue;
+      if (!player.parentElement) parking.appendChild(player);
+      player.src = silentMediaSource;
+      void Promise.resolve(player.play()).catch(() => {
+        if (player.getAttribute('src') === silentMediaSource) player.removeAttribute('src');
+      });
+    }
+  }, [mediaPlayers]);
 
   useEffect(() => {
     function syncFullscreen() {
@@ -103,17 +106,17 @@ export default function BoardView() {
   return (
     <div ref={boardView} className="bg-jeopardy-dark [&:fullscreen]:overflow-auto">
       <div className="pointer-events-none fixed inset-x-0 top-0 z-[60]">
-        {!roomClosed && <SoundControl onInteraction={primeAnswerVideo} />}
+        {!roomClosed && <SoundControl onInteraction={primeMediaPlayers} />}
         {fullscreenError && (
           <p role="status" className="ml-auto mr-2 mt-2 w-fit rounded-md bg-jeopardy-dark px-3 py-2 text-sm text-white">
             Could not change fullscreen mode.
           </p>
         )}
       </div>
-      <div hidden ref={videoParking} />
-      <BoardAnswerVideo.Provider value={{ video: answerVideo, parking: videoParking }}>
+      <div hidden ref={mediaParking} />
+      <BoardMediaPlayers.Provider value={{ ...mediaPlayers, parking: mediaParking }}>
         <BoardScreen roomClosed={roomClosed} onRoomClosed={setRoomClosed} fullscreenButton={fullscreenButton} />
-      </BoardAnswerVideo.Provider>
+      </BoardMediaPlayers.Provider>
     </div>
   );
 }
