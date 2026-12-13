@@ -117,7 +117,31 @@ test('revealing the answer stops open buzzers', () => {
   }
 });
 
-test('an unresolved buzz blocks closing or replacing the question until judged', () => {
+test('canceling a revealed clue clears the active question and lets it be selected again', () => {
+  const session = gm.createSession('test-board');
+  const room = session.roomCode;
+  try {
+    gm.setMode(room, 'individual');
+    gm.addPlayer(room, 'Player', '#ffffff');
+    assert.equal(gm.startGame(room), true);
+    assert.equal(gm.openQuestion(room, 'clue', false), true);
+    assert.equal(gm.revealClue(room, 'audio', false, '', true), true);
+    const playbackId = session.clueAudioPlaybackId!;
+    assert.ok(playbackId);
+    assert.equal(gm.cancelQuestion(room), true);
+    assert.equal(session.activeQuestionId, null);
+    assert.equal(session.clueVisible, false);
+    assert.equal(session.buzzerState, 'idle');
+    assert.equal(session.clueAudioPlaybackId, null);
+    assert.deepEqual(session.answeredQuestions, []);
+    assert.equal(gm.openQuestion(room, 'clue', false), true);
+    assert.equal(gm.finishClueAudio(room, 'clue', playbackId), false);
+  } finally {
+    gm.deleteSession(room);
+  }
+});
+
+test('an unresolved buzz blocks closing, canceling, or replacing the question until judged', () => {
   const session = gm.createSession('test-board');
   gm.setMode(session.roomCode, 'individual');
   const room = session.roomCode;
@@ -134,6 +158,7 @@ test('an unresolved buzz blocks closing or replacing the question until judged',
     assert.equal(session.buzzerState, 'locked');
     assert.equal(session.buzzedPlayerId, first.id);
     assert.equal(gm.closeQuestion(room), false);
+    assert.equal(gm.cancelQuestion(room), false);
     assert.equal(gm.openQuestion(room, 'other', false), false);
     assert.equal(gm.enableBuzzer(room), false);
     assert.equal(session.activeQuestionId, 'clue');

@@ -9,7 +9,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useParams } from 'react-router-dom';
 import { socket } from '../socket';
 import { useGameStore } from '../store/gameStore';
-import type { Board, GameState, Question } from '@shared/types';
+import type { Board, GameState } from '@shared/types';
 import { SOCKET_EVENTS } from '@shared/socketEvents';
 import { playDailyDouble, playBuzzerReady, playBuzzIn, playWrong, preloadGameIntro, playGameIntro } from '../utils/sounds';
 import FinalBoardScreen from '../components/final/FinalBoardScreen';
@@ -104,11 +104,9 @@ function BoardScreen({ roomClosed, onRoomClosed, fullscreenButton }: {
   const { roomCode } = useParams<{ roomCode: string }>();
   const { gameState, setGameState } = useGameStore();
   const [board, setBoard] = useState<Board | null>(null);
-  const [showQuestion, setShowQuestion] = useState<Question | null>(null);
   const [buzzWinner, setBuzzWinner] = useState<{ playerName: string } | null>(null);
   const [roundSplash, setRoundSplash] = useState<{ index: number; name: string | null } | null>(null);
   const prevBuzzerState = useRef<string>('idle');
-  const prevActiveId = useRef<string | null>(null);
   const stopIntro = useRef<(() => void) | undefined>();
   useBoardImagePreload(board, gameState?.currentRoundIndex ?? 0, gameState?.activeQuestionId);
 
@@ -193,17 +191,6 @@ function BoardScreen({ roomClosed, onRoomClosed, fullscreenButton }: {
     };
   }, [roomCode, onRoomClosed]);
 
-  // Sync active question display + play DD sound
-  useEffect(() => {
-    if (!gameState || !board) return;
-    if (!gameState.activeQuestionId) { setShowQuestion(null); return; }
-    if (gameState.activeQuestionId === prevActiveId.current) return;
-    prevActiveId.current = gameState.activeQuestionId;
-    const round = getRound(board, gameState);
-    const q = round.categories.flatMap(c => c.questions).find(q => q.id === gameState.activeQuestionId);
-    setShowQuestion(q ?? null);
-  }, [gameState?.activeQuestionId, board, gameState?.currentRoundIndex]);
-
   useEffect(() => {
     if (gameState?.dailyDouble) playDailyDouble();
   }, [gameState?.activeQuestionId, !!gameState?.dailyDouble]);
@@ -256,6 +243,9 @@ function BoardScreen({ roomClosed, onRoomClosed, fullscreenButton }: {
 
   const answeredSet = new Set(gameState.answeredQuestions);
   const round = getRound(board, gameState);
+  const showQuestion = gameState.activeQuestionId
+    ? round.categories.flatMap(category => category.questions).find(question => question.id === gameState.activeQuestionId)
+    : undefined;
   const roundComplete = isRoundComplete(board, gameState.answeredQuestions, gameState.currentRoundIndex);
   const isLastRound = gameState.currentRoundIndex >= board.rounds.length - 1;
   const isDDSplash = showQuestion?.isDailyDouble && gameState.dailyDouble != null && (

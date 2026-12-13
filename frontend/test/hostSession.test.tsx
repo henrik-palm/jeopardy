@@ -20,6 +20,8 @@ test('host remembers its room across browser closures, reconnects, and clears it
     HTMLElement: dom.window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true,
     confirm: () => true,
   });
+  const mobileViewport = Object.assign(new dom.window.EventTarget(), { matches: false });
+  dom.window.matchMedia = () => mobileViewport as unknown as MediaQueryList;
   const { createRoot } = await import('react-dom/client');
   const { MemoryRouter, Route, Routes } = await import('react-router-dom');
   type Listener = (...args: any[]) => unknown;
@@ -88,11 +90,43 @@ test('host remembers its room across browser closures, reconnects, and clears it
     assert.equal(window.sessionStorage.getItem('jeopardy:host-room:board'), state.roomCode);
     assert.equal(window.localStorage.getItem('jeopardy:host-room:board'), state.roomCode);
 
-    // Correct awards points but leaves the clue open for a separate close action.
     const player = gm.addPlayer(state.roomCode, 'Player', '#ff0000')!;
-    document.querySelector('select')!.focus();
     gm.startGame(state.roomCode);
     gm.openQuestion(state.roomCode, 'clue', false);
+    gm.revealClue(state.roomCode);
+    await act(async () => {
+      mobileViewport.matches = true;
+      mobileViewport.dispatchEvent(new dom.window.Event('change'));
+      await handlers.get(E.GAME_STATE)!(structuredClone(state));
+    });
+    const moreControls = [...document.querySelectorAll('details')].find(details => details.firstElementChild?.textContent === 'More controls')!;
+    moreControls.open = true;
+    const returnInMoreControls = [...moreControls.querySelectorAll('button')].find(button => button.textContent === 'Return to board')!;
+    assert.equal(returnInMoreControls.previousElementSibling?.textContent, 'Close Question');
+    gm.showResponse(state.roomCode);
+    await act(async () => handlers.get(E.GAME_STATE)!(structuredClone(state)));
+    const cancel = [...document.querySelectorAll('button')].find(button => button.textContent === 'Return to board')!;
+    assert.match(cancel.previousElementSibling?.textContent ?? '', /^Close Question/);
+    const beforeCancel = emitted.length;
+    await act(async () => cancel.click());
+    assert.deepEqual(emitted.slice(beforeCancel), [{ event: E.HOST_CANCEL_QUESTION, payload: { roomCode: state.roomCode } }]);
+    assert.equal(gm.cancelQuestion(state.roomCode), true);
+    await act(async () => handlers.get(E.GAME_STATE)!(structuredClone(state)));
+    const picker = document.querySelector('[aria-label="Choose a clue"]')!;
+    assert.equal(picker.closest('[hidden]'), null);
+    const originalClue = picker.querySelector<HTMLButtonElement>('[aria-label="Category, 200 points"]')!;
+    assert.equal(originalClue.disabled, false);
+    await act(async () => picker.querySelector<HTMLButtonElement>('[data-category-id="category"]')!.click());
+    await act(async () => originalClue.click());
+    assert.equal(emitted.at(-1)?.event, E.HOST_OPEN_QUESTION);
+
+    // Correct awards points but leaves the clue open for a separate close action.
+    document.querySelector('select')!.focus();
+    gm.openQuestion(state.roomCode, 'clue', false);
+    await act(async () => {
+      mobileViewport.matches = false;
+      mobileViewport.dispatchEvent(new dom.window.Event('change'));
+    });
     await act(async () => handlers.get(E.GAME_STATE)!(structuredClone(state)));
     const revealButton = [...document.querySelectorAll('button')].find(button => button.textContent === 'Show Clue (Space)')!;
     assert.ok(document.activeElement === revealButton, 'selecting a card moves focus out of settings and onto the clue action');
