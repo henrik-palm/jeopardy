@@ -18,6 +18,17 @@ test('board lobby, host readiness and phones follow the explicit start transitio
   const dom = new JSDOM('<div id="root"></div>', { url: 'http://192.168.1.5:5173' });
   const originalFetch = globalThis.fetch;
   dom.window.HTMLMediaElement.prototype.pause = () => {};
+  dom.window.HTMLMediaElement.prototype.load = () => {};
+  const primedVideos = new WeakSet<HTMLMediaElement>();
+  const responsePlays: HTMLMediaElement[] = [];
+  dom.window.HTMLMediaElement.prototype.play = async function () {
+    const source = this.getAttribute('src');
+    if (source?.startsWith('data:audio/wav')) primedVideos.add(this);
+    if (source === '/answer.mp4') {
+      if (!primedVideos.has(this)) throw new dom.window.DOMException('A user gesture is required', 'NotAllowedError');
+      responsePlays.push(this);
+    }
+  };
   Object.assign(globalThis, { window: dom.window, document: dom.window.document,
     localStorage: dom.window.localStorage, HTMLElement: dom.window.HTMLElement,
     IS_REACT_ACT_ENVIRONMENT: true, requestAnimationFrame: () => 1, cancelAnimationFrame: () => {},
@@ -26,7 +37,7 @@ test('board lobby, host readiness and phones follow the explicit start transitio
   const { MemoryRouter, Route, Routes } = await import('react-router-dom');
   const state = gm.createSession('board');
   const room = state.roomCode;
-  const board = { id: 'board', name: 'Lobby test', rounds: [{ id: 'round', pointValues: [200], categories: [{ id: 'cat', name: 'Test category', questions: [{ id: 'clue', value: 200, clue: 'Clue', response: 'Answer' }] }] }], finalJeopardy: { category: 'Final', clue: 'Clue', response: 'Answer' } };
+  const board = { id: 'board', name: 'Lobby test', rounds: [{ id: 'round', pointValues: [200], categories: [{ id: 'cat', name: 'Test category', questions: [{ id: 'clue', value: 200, clue: 'Clue', response: 'Answer', responseMediaType: 'video', responseMediaUrl: '/answer.mp4' }] }] }], finalJeopardy: { category: 'Final', clue: 'Clue', response: 'Answer' } };
   globalThis.fetch = async () => new Response(JSON.stringify(board));
   const handlers = new Map<string, (...args: any[]) => void>();
   const emitted: string[] = [];
@@ -320,6 +331,16 @@ test('board lobby, host readiness and phones follow the explicit start transitio
     gm.openQuestion(room, 'clue', false);
     await broadcast();
     assert.equal(intro.stops, 2, 'selecting the first clue stops the intro');
+    const primedVideo = document.querySelector<HTMLVideoElement>('video[aria-label="Correct answer video"]')!;
+    assert.ok(primedVideos.has(primedVideo), 'the lobby tap primes a video before the answer is revealed');
+    for (let reveal = 0; reveal < 2; reveal++) {
+      await act(async () => handlers.get(E.GAME_STATE)!({ ...structuredClone(state), clueVisible: true, responseVisible: true }));
+      assert.equal(document.querySelector('.board-answer-video-slot video'), primedVideo);
+      assert.equal(responsePlays.at(-1), primedVideo);
+      assert.equal(responsePlays.length, reveal + 1);
+      await broadcast();
+      assert.equal(primedVideo.getAttribute('src'), null, 'closing the response unloads the clip');
+    }
     await mount(`/buzz/${room}`, '/buzz/:roomCode', <Buzzer />);
     await act(async () => handlers.get(E.PLAYER_JOINED)!({ player: alice, state: lobby }));
     assert.match(document.body.textContent!, /Press early to try the lockout/);

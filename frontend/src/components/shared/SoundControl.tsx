@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { enableSounds } from '../../utils/sounds';
 
-export default function SoundControl() {
+export default function SoundControl({ onInteraction }: { onInteraction?: () => void }) {
   const [enabled, setEnabled] = useState(false);
   const [error, setError] = useState(false);
 
@@ -15,6 +15,7 @@ export default function SoundControl() {
 
     async function handleInteraction() {
       try {
+        onInteraction?.();
         await enableSounds();
         if (active) {
           setEnabled(true);
@@ -31,7 +32,7 @@ export default function SoundControl() {
       active = false;
       removeListeners();
     };
-  }, []);
+  }, [onInteraction]);
 
   if (enabled) return null;
 

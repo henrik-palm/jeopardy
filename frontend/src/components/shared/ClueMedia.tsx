@@ -1,9 +1,10 @@
 import type { MediaCommand } from '@shared/mediaControls';
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import type { Question } from '@shared/types';
 import { getYouTubeEmbedUrl } from '../../utils/media';
 import BoardAudio from '../../utils/BoardAudio';
 import LoadingImage from './LoadingImage';
+import { BoardAnswerVideo } from './BoardAnswerVideo';
 
 type Props = Pick<Question, 'mediaType' | 'mediaUrl'> & {
   controlId?: string;
@@ -15,17 +16,22 @@ type Props = Pick<Question, 'mediaType' | 'mediaUrl'> & {
   hideAudioPlayer?: boolean;
   onPlaying?: () => void;
   restartOnPlay?: boolean;
+  useAnswerVideo?: boolean;
 };
 
 // Keep players mounted during an answer so reopening the buzzers resumes
 // the clue from where it paused rather than replaying it from the start.
-export default function ClueMedia({ mediaType, mediaUrl, paused: gamePaused, hideVideo, controlId, onEnded, onPlaybackProblem, audioLabel = 'Clue audio', hideAudioPlayer = true, onPlaying, restartOnPlay = false }: Props) {
+export default function ClueMedia({ mediaType, mediaUrl, paused: gamePaused, hideVideo, controlId, onEnded, onPlaybackProblem, audioLabel = 'Clue audio', hideAudioPlayer = true, onPlaying, restartOnPlay = false, useAnswerVideo = false }: Props) {
   const [manuallyPaused, setManuallyPaused] = useState(restartOnPlay);
   const [audioMode, setAudioMode] = useState<'native' | 'buffered' | 'fallback'>('native');
   const [playbackProblem, setPlaybackProblem] = useState<string>();
   const playbackProblemRef = useRef<string>();
   const paused = gamePaused || manuallyPaused;
   const mediaRef = useRef<HTMLMediaElement | null>(null);
+  const answerVideo = useContext(BoardAnswerVideo);
+  const reusedVideo = useAnswerVideo && mediaType === 'video' ? answerVideo?.video : undefined;
+  const videoParking = answerVideo?.parking;
+  const videoSlot = useRef<HTMLDivElement>(null);
   const boardAudioRef = useRef<BoardAudio | null>(null);
   const playbackCallbacks = useRef({ onPlaying, onEnded, onPlaybackProblem });
   playbackCallbacks.current = { onPlaying, onEnded, onPlaybackProblem };
@@ -70,7 +76,8 @@ export default function ClueMedia({ mediaType, mediaUrl, paused: gamePaused, hid
   async function playMedia(media: HTMLMediaElement | BoardAudio, cancelled: () => boolean) {
     try {
       await media.play();
-      if (cancelled() && (youtubePaused.current || getMedia() !== media)) media.pause();
+      if (cancelled() && (youtubePaused.current || getMedia() !== media) &&
+          (media !== reusedVideo || videoSlot.current?.contains(reusedVideo))) media.pause();
     } catch (error) {
       const errorName = (error as DOMException)?.name;
       if (cancelled() || getMedia() !== media || errorName === 'AbortError') return;
@@ -100,9 +107,32 @@ export default function ClueMedia({ mediaType, mediaUrl, paused: gamePaused, hid
   }, [audioMode, mediaUrl]);
 
   useEffect(() => {
+    const slot = videoSlot.current;
+    if (!reusedVideo || !slot || !mediaUrl) return;
+
+    function videoFailed() { reportProblem('The video could not be played.'); }
+    slot.appendChild(reusedVideo);
+    mediaRef.current = reusedVideo;
+    reusedVideo.className = 'w-full max-h-[60dvh] object-contain rounded';
+    reusedVideo.addEventListener('playing', playbackStarted);
+    reusedVideo.addEventListener('error', videoFailed);
+    reusedVideo.src = mediaUrl;
+    return () => {
+      reusedVideo.removeEventListener('playing', playbackStarted);
+      reusedVideo.removeEventListener('error', videoFailed);
+      mediaRef.current = null;
+      reusedVideo.pause();
+      reusedVideo.removeAttribute('src');
+      reusedVideo.load();
+      videoParking?.current?.appendChild(reusedVideo);
+    };
+  }, [reusedVideo, videoParking, mediaUrl]);
+
+  useEffect(() => {
+    if (reusedVideo) return;
     const media = mediaRef.current;
     return () => media?.pause();
-  }, [mediaType, mediaUrl, audioMode]);
+  }, [mediaType, mediaUrl, audioMode, reusedVideo]);
 
   function sendYouTubeCommand(func: string, args: unknown[] = []) {
     youtubeRef.current?.contentWindow?.postMessage(JSON.stringify({ event: 'command', func, args }), 'https://www.youtube.com');
@@ -240,6 +270,7 @@ export default function ClueMedia({ mediaType, mediaUrl, paused: gamePaused, hid
       className="mb-6 w-full max-w-2xl" /></>;
   }
   if (mediaType === 'video') {
+    if (reusedVideo) return <>{notice}<div ref={videoSlot} className="board-answer-video-slot" /></>;
     return <>{notice}<video ref={element => { mediaRef.current = element; }} src={mediaUrl} autoPlay={!paused} playsInline controls
       onPlaying={playbackStarted} onError={() => reportProblem('The video could not be played.')}
       style={{ visibility: hideVideo ? 'hidden' : 'visible' }} aria-hidden={hideVideo} aria-label="Clue video" className="max-h-[60dvh] object-contain mb-6 rounded w-full" /></>;
