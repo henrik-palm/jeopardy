@@ -4,7 +4,9 @@ import { test } from 'node:test';
 import { createRoot } from 'react-dom/client';
 import { JSDOM } from 'jsdom';
 import ClueMedia from '../src/components/shared/ClueMedia';
+import FinalClueMedia from '../src/components/final/FinalClueMedia';
 import { enableSounds } from '../src/utils/sounds';
+import type { FinalPublicState } from '../../backend/src/shared/types';
 
 for (const mediaType of ['audio', 'video', 'youtube'] as const) {
   test(`${mediaType} clue starts, pauses on buzz, and resumes without replacing its player`, async () => {
@@ -91,13 +93,12 @@ test('remote clue audio falls back to the unlocked board audio context when nati
     async resume() { this.state = 'running'; }
   }
   const context = new Context();
-  let fetches = 0;
+  const fetchedAudio: string[] = [];
   Object.assign(globalThis, {
     window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true,
     AudioContext: class { constructor() { return context; } },
     fetch: async (url: string) => {
-      assert.equal(url, '/clue.mp3');
-      fetches++;
+      fetchedAudio.push(url);
       return new Response(new Uint8Array([1]));
     },
   });
@@ -135,7 +136,7 @@ test('remote clue audio falls back to the unlocked board audio context when nati
     await send('play');
     assert.equal(sources.length, 2);
     assert.equal(sources[1].offset, 7);
-    assert.equal(fetches, 1);
+    assert.deepEqual(fetchedAudio, ['/clue.mp3']);
 
     const finished = sources[1].onended!;
     await act(async () => finished());
@@ -144,9 +145,18 @@ test('remote clue audio falls back to the unlocked board audio context when nati
     await send('play');
     assert.equal(sources.at(-1)?.offset, 0);
     const replay = sources.at(-1)!;
-    await act(async () => root.unmount());
+    const recordingsEnded: string[] = [];
+    const finalClue = { stage: 'clue', clueRecordingId: 'recording-1', clueAudioUrl: '/recording.mp3' } as FinalPublicState;
+    await act(async () => root.render(
+      <FinalClueMedia finalJeopardy={finalClue} onRecordingEnded={id => recordingsEnded.push(id)} />,
+    ));
     assert.equal(replay.stopped, true);
     assert.equal(ended, 1);
+    assert.deepEqual(fetchedAudio, ['/clue.mp3', '/recording.mp3']);
+    assert.equal(statuses.at(-1)?.playing, true);
+    const recordingFinished = sources.at(-1)!.onended!;
+    await act(async () => recordingFinished());
+    assert.deepEqual(recordingsEnded, ['recording-1']);
   } finally {
     await act(async () => root.unmount());
     dom.window.close();
