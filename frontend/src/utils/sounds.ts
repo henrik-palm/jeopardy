@@ -12,7 +12,7 @@ export function preloadGameIntro(): Promise<AudioBuffer> {
         if (!response.ok) throw new Error('Intro audio could not be loaded');
         return response.arrayBuffer();
       })
-      .then(data => getCtx().decodeAudioData(data))
+      .then(data => getAudioContext().decodeAudioData(data))
       .catch(error => { introBuffer = null; throw error; });
   }
   return introBuffer;
@@ -23,7 +23,7 @@ export function playGameIntro(): () => void {
   let cancelled = false;
   let source: AudioBufferSourceNode | null = null;
   void (async () => {
-    const c = getCtx();
+    const c = getAudioContext();
     if (c.state !== 'running') return; // Don't queue music behind browser audio unlock.
     const buffer = await preloadGameIntro();
     if (cancelled || c.state !== 'running') return;
@@ -40,7 +40,7 @@ export function playGameIntro(): () => void {
   };
 }
 
-function getCtx(): AudioContext {
+export function getAudioContext(): AudioContext {
   if (!ctx) {
     ctx = new AudioContext();
     output = ctx.createGain();
@@ -53,7 +53,7 @@ function getCtx(): AudioContext {
 
 // Call directly from a board interaction so browsers can unlock audio playback.
 export async function enableSounds(): Promise<void> {
-  const c = getCtx();
+  const c = getAudioContext();
   if (c.state !== 'running') await c.resume();
   if (c.state !== 'running') throw new Error('Audio is not running');
 }
@@ -67,7 +67,7 @@ function tone(
   attack = 0.012,
   gainMultiplier = SOUND_EFFECT_GAIN,
 ) {
-  const c = getCtx();
+  const c = getAudioContext();
   // Drop blocked cues instead of replaying a backlog after audio is enabled.
   if (c.state !== 'running') {
     void c.resume().catch(() => {});

@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { createRoot } from 'react-dom/client';
 import { JSDOM } from 'jsdom';
 import ClueMedia from '../src/components/shared/ClueMedia';
+import { enableSounds } from '../src/utils/sounds';
 
 for (const mediaType of ['audio', 'video', 'youtube'] as const) {
   test(`${mediaType} clue starts, pauses on buzz, and resumes without replacing its player`, async () => {
@@ -66,6 +67,92 @@ for (const mediaType of ['audio', 'video', 'youtube'] as const) {
     }
   });
 }
+
+test('remote clue audio falls back to the unlocked board audio context when native autoplay is denied', async () => {
+  const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost' });
+  const old = { window: globalThis.window, document: globalThis.document, fetch: globalThis.fetch, AudioContext: globalThis.AudioContext };
+  class Source {
+    onended: (() => void) | null = null;
+    offset = 0;
+    stopped = false;
+    connect() {}
+    disconnect() {}
+    start(_when: number, offset: number) { this.offset = offset; }
+    stop() { this.stopped = true; }
+  }
+  const sources: Source[] = [];
+  class Context extends EventTarget {
+    state = 'suspended';
+    currentTime = 0;
+    destination = {};
+    createGain() { return { gain: { value: 1 }, connect() {} }; }
+    createBufferSource() { const source = new Source(); sources.push(source); return source; }
+    async decodeAudioData() { return { duration: 30 }; }
+    async resume() { this.state = 'running'; }
+  }
+  const context = new Context();
+  let fetches = 0;
+  Object.assign(globalThis, {
+    window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true,
+    AudioContext: class { constructor() { return context; } },
+    fetch: async (url: string) => {
+      assert.equal(url, '/clue.mp3');
+      fetches++;
+      return new Response(new Uint8Array([1]));
+    },
+  });
+  dom.window.HTMLMediaElement.prototype.play = async () => {
+    throw new dom.window.DOMException('A user gesture is required', 'NotAllowedError');
+  };
+  dom.window.HTMLMediaElement.prototype.pause = () => {};
+  const root = createRoot(document.getElementById('root')!);
+  let ended = 0;
+  const problems: string[] = [];
+  const statuses: Array<{ playing: boolean; currentTime: number }> = [];
+  window.addEventListener('board-media-status', event => statuses.push((event as CustomEvent).detail));
+  const render = (paused: boolean) => act(async () => root.render(
+    <ClueMedia mediaType="audio" mediaUrl="/clue.mp3" paused={paused} hideVideo={false} controlId="song:clue"
+      useBoardAudioWhenBlocked onEnded={() => ended++} onPlaybackProblem={problem => problems.push(problem)} />,
+  ));
+  const send = (action: string, value?: number) => act(async () => window.dispatchEvent(new dom.window.CustomEvent(
+    'board-media-command', { detail: { mediaId: 'song:clue', action, value } },
+  )));
+  try {
+    await enableSounds();
+    await render(true);
+    assert.equal(sources.length, 0);
+    await render(false);
+    assert.equal(sources.length, 1);
+    assert.equal(statuses.at(-1)?.playing, true);
+    assert.deepEqual(problems, []);
+
+    context.currentTime = 4;
+    await send('pause');
+    assert.equal(sources[0].stopped, true);
+    assert.equal(statuses.at(-1)?.currentTime, 4);
+    assert.equal(ended, 0);
+    await send('seek', 3);
+    await send('play');
+    assert.equal(sources.length, 2);
+    assert.equal(sources[1].offset, 7);
+    assert.equal(fetches, 1);
+
+    const finished = sources[1].onended!;
+    await act(async () => finished());
+    assert.equal(statuses.at(-1)?.playing, false);
+    assert.equal(ended, 1);
+    await send('play');
+    assert.equal(sources.at(-1)?.offset, 0);
+    const replay = sources.at(-1)!;
+    await act(async () => root.unmount());
+    assert.equal(replay.stopped, true);
+    assert.equal(ended, 1);
+  } finally {
+    await act(async () => root.unmount());
+    dom.window.close();
+    Object.assign(globalThis, old);
+  }
+});
 
 for (const mediaType of ['audio', 'video', 'youtube'] as const) {
   test(`remote ${mediaType} controls target the board player and respect answer pauses`, async () => {
