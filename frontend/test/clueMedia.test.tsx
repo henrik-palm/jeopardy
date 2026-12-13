@@ -304,6 +304,7 @@ for (const mediaType of ['video', 'youtube'] as const) {
         assert.match(statuses.at(-1)?.error ?? '', /YouTube player on the board/);
         await send({ event: 'onStateChange', info: 1 });
       } else {
+        assert.equal(document.querySelector('video')!.controls, false);
         assert.match(statuses.at(-1)?.error ?? '', /start the video/);
         blocked = false;
         const play = document.querySelector('button')!;
