@@ -101,7 +101,12 @@ test('host remembers its room across browser closures, reconnects, and clears it
     });
     const moreControls = [...document.querySelectorAll('details')].find(details => details.firstElementChild?.textContent === 'More controls')!;
     moreControls.open = true;
-    const cancel = [...moreControls.querySelectorAll('button')].find(button => button.textContent === 'Return to board without closing')!;
+    const returnInMoreControls = [...moreControls.querySelectorAll('button')].find(button => button.textContent === 'Return to board')!;
+    assert.equal(returnInMoreControls.previousElementSibling?.textContent, 'Close Question');
+    gm.showResponse(state.roomCode);
+    await act(async () => handlers.get(E.GAME_STATE)!(structuredClone(state)));
+    const cancel = [...document.querySelectorAll('button')].find(button => button.textContent === 'Return to board')!;
+    assert.match(cancel.previousElementSibling?.textContent ?? '', /^Close Question/);
     const beforeCancel = emitted.length;
     await act(async () => cancel.click());
     assert.deepEqual(emitted.slice(beforeCancel), [{ event: E.HOST_CANCEL_QUESTION, payload: { roomCode: state.roomCode } }]);

@@ -82,6 +82,9 @@ export default function ActiveQuestionPanel({
     : playingClip ? 'Buzzers open when the audio ends. If playback is blocked, press Play on the board or use the host playback controls.'
     : buzzerState === 'open' ? 'If nobody answers, show the answer to continue.' : 'Open buzzers when players can answer.';
   const primary = 'w-full min-h-12 rounded-lg bg-jeopardy-gold px-4 py-3 font-bold text-jeopardy-dark hover:brightness-110 disabled:opacity-40 disabled:cursor-not-allowed';
+  const returnToBoard = onCancel && (
+    <button type="button" className="btn-ghost min-h-12 text-sm" onClick={onCancel}>Return to board</button>
+  );
 
   return (
     <HostClueLayout keepInView={activeQ.id + ':' + stage} actions={
@@ -100,7 +103,10 @@ export default function ActiveQuestionPanel({
             {mobile && <p className="mt-1 text-center text-xs text-slate-300">Incorrect reopens buzzers</p>}
           </div>
         ) : responseVisible ? (
-          <button className={primary} onClick={onClose}>Close Question<span className="host-desktop-shortcut"> (Space)</span></button>
+          <div className={onCancel ? 'grid grid-cols-2 gap-2' : undefined}>
+            <button className={primary} onClick={onClose}>Close Question<span className="host-desktop-shortcut"> (Space)</span></button>
+            {returnToBoard}
+          </div>
         ) : buzzerState === 'idle' && !judged ? (
           <>
             <button className={primary} onClick={onEnableBuzzer}>{readingClue ? 'Skip Recording & Open Buzzers' : playingClip ? 'Skip Audio & Open Buzzers' : 'Open Buzzers'}<span className="host-desktop-shortcut"> (Space)</span></button>
@@ -163,7 +169,7 @@ export default function ActiveQuestionPanel({
 
       </details>}
         {mediaControls}
-        {(!responseVisible || pendingAnswer || onCancel) && <details className="host-disclosure text-sm text-slate-300">
+        {(!responseVisible || pendingAnswer) && <details className="host-disclosure text-sm text-slate-300">
           <summary>More controls</summary>
           <div className="mt-2 grid grid-cols-2 gap-2">
             {clueVisible && !responseVisible && <>
@@ -172,10 +178,11 @@ export default function ActiveQuestionPanel({
                 title="Cancel the current buzz and clear the buzz results without changing scores, then reopen buzzers."
                 onClick={onResetBuzzer}>Reset Buzzers</button>
             </>}
-            {!responseVisible && <button className="btn-danger text-sm disabled:opacity-40 disabled:cursor-not-allowed"
-              disabled={pendingAnswer} onClick={onClose}>Close Question</button>}
-            {onCancel && <button type="button" className="btn-ghost col-span-2 min-h-12 text-sm"
-              onClick={onCancel}>Return to board without closing</button>}
+            {!responseVisible && <div className={onCancel ? 'col-span-2 grid grid-cols-2 gap-2' : undefined}>
+              <button className="btn-danger w-full text-sm disabled:opacity-40 disabled:cursor-not-allowed"
+                disabled={pendingAnswer} onClick={onClose}>Close Question</button>
+              {returnToBoard}
+            </div>}
           </div>
           {pendingAnswer && <p className="mt-2 text-xs text-yellow-300">Judge the current answer or reset buzzers before closing.</p>}
         </details>}
