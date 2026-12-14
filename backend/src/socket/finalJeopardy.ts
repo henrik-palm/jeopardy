@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { getCompetitor, getCompetitors, getTeam } from '../shared/competitors.js';
 import type { Server, Socket } from 'socket.io';
 import * as gm from './gameManager.js';
+import { resetSelectedQuestion } from './gameManager/state.js';
 import * as boardStorage from '../storage/boardStorage.js';
 import type { FinalPublicState, FinalJeopardyBoard, FinalContestant } from '../types.js';
 import { hostActionUnavailable, hostStageChanged, onHost } from './hostAuth.js';
@@ -62,6 +63,8 @@ export async function startFinal(io: Server, roomCode: string, isCurrent = () =>
   if (session.phase !== 'playing') return { ok: false, error: 'Start the game before starting Final Jeopardy' };
   const board = await boardStorage.getBoard(session.boardId);
   if (!isCurrent() || gm.getSession(roomCode) !== session || session.phase !== 'playing') return hostStageChanged;
+  if (session.clueVisible || session.dailyDouble) return { ok: false, error: 'A question is still active' };
+  if (session.finalJeopardy) return { ok: false, error: 'Final Jeopardy is in progress' };
   const fjBoard = board?.finalJeopardy;
   if (!fjBoard || !fjBoard.category.trim() || !fjBoard.clue.trim()) {
     return { ok: false, error: 'This board has no Final Jeopardy clue configured' };
@@ -116,6 +119,7 @@ export async function startFinal(io: Server, roomCode: string, isCurrent = () =>
     revealed: {},
     response: null,
   };
+  resetSelectedQuestion(session);
   setFj(roomCode, fj);
   broadcastState(io, roomCode);
   broadcastHostState(io, roomCode);

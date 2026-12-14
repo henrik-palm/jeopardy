@@ -411,7 +411,7 @@ function HostSession({ boardId }: { boardId: string }) {
 
   const lobby = gameState.phase === 'lobby';
   const finished = gameState.phase === 'finished';
-  const canAdvance = gameState.phase === 'playing' && !activeQ && !gameState.finalJeopardy;
+  const canAdvance = gameState.phase === 'playing' && !gameState.clueVisible && !gameState.dailyDouble && !gameState.finalJeopardy;
   const showFinal = canAdvance && !!board.finalJeopardy;
   const roundAction = canAdvance && roundComplete && (!isLastRound || showFinal);
   const canBrowse = !!activeQ && !gameState.clueVisible && !gameState.dailyDouble && !gameState.finalJeopardy;
