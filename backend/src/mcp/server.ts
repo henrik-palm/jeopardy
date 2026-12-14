@@ -138,7 +138,7 @@ export function createJeopardyMcpServer({ origin, authHeaders, allowSharing, fil
   });
 
   server.registerTool('upload_media', {
-    description: 'Upload an image, video, or audio file from JEOPARDY_MCP_FILE_DIR. Use the returned URL and media type in a separate board edit.',
+    description: 'Upload an image, video, or audio file and use the returned /media/... URL and media type in a separate board edit. Never embed files as base64 data: URLs in board fields, even if uploading fails. For stdio, stage files in JEOPARDY_MCP_FILE_DIR on the client; for HTTP MCP, stage them in the owner’s subdirectory under JEOPARDY_MCP_HTTP_FILE_DIR on the server.',
     inputSchema: z.strictObject({ filename: localFilename, contentType: z.string().optional().describe('Override MIME type when the file extension is ambiguous.') }),
     annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: false },
   }, async ({ filename, contentType }) => {
