@@ -5,12 +5,13 @@ import type { Round } from '../shared/types.js';
 export const nonEmptyText = z.string().trim().min(1);
 const id = z.string().min(1);
 const mediaType = z.enum(['image', 'video', 'audio', 'youtube']);
+const mediaUrl = z.string().describe('Uploaded /media/... URL or external media URL. Upload local files with upload_media; never embed files as base64 data: URLs in board media fields.');
 const media = z.strictObject({
-  clueAudioUrl: z.string().optional(),
+  clueAudioUrl: mediaUrl.optional(),
   mediaType: mediaType.optional(),
-  mediaUrl: z.string().optional(),
+  mediaUrl: mediaUrl.optional(),
   responseMediaType: mediaType.optional(),
-  responseMediaUrl: z.string().optional(),
+  responseMediaUrl: mediaUrl.optional(),
 });
 
 const clue = media.extend({ clue: z.string(), response: z.string() });

@@ -19,6 +19,13 @@ Follow the user's language, topic, audience, difficulty, number of rounds/catego
 
 Write clear clues with one defensible intended answer and a concise correct response. Avoid duplicate clues and clues that reveal their answers. Verify niche, uncertain, or time-sensitive facts with suitable sources; keep citations in the accompanying report or draft notes, since the board schema has no source field. Use Jeopardy-style responses when requested or consistent with the board. Do not invent media URLs or overwrite existing media/Daily Double settings as a side effect of rewriting text.
 
+## Attach media as separate files
+
+- Never embed files as base64 `data:` URLs in `mediaUrl`, `responseMediaUrl`, or `clueAudioUrl`, including Final Jeopardy. Board JSON is limited to 10 MiB; inline files consume that limit. Store media separately and keep only its URL in the board.
+- Upload local audio, video, images, and generated narration with MCP `upload_media` or REST `POST /api/media/upload`, then use the returned `/media/...` URL. Existing suitable external media URLs may also be retained.
+- For local stdio MCP, stage files in `JEOPARDY_MCP_FILE_DIR`. For remote HTTP MCP, stage them on the backend in the owner's subdirectory under `JEOPARDY_MCP_HTTP_FILE_DIR`; a file on the client's machine is not automatically available to the server. See the [file-transfer configuration](../../../docs/containers.md#http-mcp-admin-endpoint).
+- If uploading or staging fails, resolve file-transfer access or report the blocker while preserving the existing board. Do not fall back to base64 embedding or increase the board size limit to fit media.
+
 ## Save and verify
 
 - Save a private local snapshot of an existing board before changing it. Preserve existing IDs, ordering, untouched content, media, and optional fields. Generate UUIDs only for newly added items; question IDs must be unique across all rounds.

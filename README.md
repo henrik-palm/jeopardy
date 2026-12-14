@@ -146,6 +146,14 @@ in the MCP process environment if your backend uses a different origin, such as
   dedicated to MCP uploads, imports, and exports. File tools take a filename
   within that directory. Use a new filename when exporting a backup.
 
+Upload media as separate files and store the returned `/media/...` URLs in
+`mediaUrl`, `responseMediaUrl`, and `clueAudioUrl`. **Never embed files as base64
+`data:` URLs in board JSON**, including when an upload fails. Embedded files
+consume the 10 MiB board-save limit; separately uploaded files do not.
+For remote HTTP MCP, files must first be staged on the server under
+`JEOPARDY_MCP_HTTP_FILE_DIR` in the owner's subdirectory; setting that variable
+does not transfer files from the client. See the [HTTP file-transfer setup](docs/containers.md#http-mcp-admin-endpoint).
+
 - `list_boards` lists board summaries.
 - `get_board` returns rounds, question IDs, clues, correct responses, and `updatedAt`.
 - `create_board` creates an empty board or seeds rounds, categories, questions,

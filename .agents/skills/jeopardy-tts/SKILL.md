@@ -49,6 +49,8 @@ For batches, group identical text with identical settings and generate it once; 
 
 Upload each distinct MP3 as multipart field `file` to `/api/media/upload`. Confirm an audio response and a relative `/media/...` URL, download it, and compare its checksum to the local file. Save returned URLs locally so a later board-write failure need not cause another upload. Do not retry an upload after an uncertain response without investigating.
 
+Never put base64 `data:` URLs in `clueAudioUrl` or other board media fields. Upload recordings as separate files and store only their returned URLs. If uploading fails, preserve the board and report or resolve the file-transfer blocker; embedding audio is not a fallback. Follow the [content skill's media workflow](../jeopardy-content/SKILL.md#attach-media-as-separate-files) when using MCP.
+
 Set **only `clueAudioUrl`** on each selected question. Keep `mediaType`/`mediaUrl` (including clue images), `responseMediaType`/`responseMediaUrl`, clue text, answers, IDs, ordering, Daily Doubles, and all other fields intact. Re-fetch before saving: build from the newest board, preserving unrelated edits; if a target's text, media, or recording changed, reconcile before attaching audio. Send the full retained `rounds` array, since the API replaces it as a whole. This API has no atomic conflict protection.
 
 Read the saved board back and compare it with the intended update, allowing only the server's `updatedAt` change. After an uncertain board write, read before retrying. Report the board name/ID, number of attached recordings and skipped clues, local output location, and whether persistence was verified. Do not delete old recordings or media as cleanup.
