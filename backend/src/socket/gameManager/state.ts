@@ -60,3 +60,13 @@ export function resetBuzzerFields(
   if (opts.buzzerState === 'idle') session.questionTimer = null;
   else resumeQuestionTimer(session);
 }
+
+// Discard a selected clue without marking it as played when leaving a preview.
+export function resetSelectedQuestion(session: GameState) {
+  session.activeQuestionId = null;
+  resetBuzzerFields(session, { buzzerState: 'idle', clearLockouts: true });
+  session.clueVisible = false;
+  session.dailyDoubleRevealed = false;
+  session.responseVisible = false;
+  session.dailyDouble = null;
+}

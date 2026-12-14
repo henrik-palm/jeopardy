@@ -55,7 +55,7 @@ test('host remembers its room across browser closures, reconnects, and clears it
   };
   (globalThis as any).__hostSocket = socket;
   globalThis.fetch = async () => new Response(JSON.stringify({
-    id: 'board', name: 'Test board', rounds: [{ id: 'round', pointValues: [200, 400], categories: [{ id: 'category', name: 'Category', questions: [{ id: 'clue', value: 200, clue: 'Test clue', response: 'Test answer' }, { id: 'dd', value: 400, clue: 'DD clue', response: 'DD answer', isDailyDouble: true }] }] }],
+    id: 'board', name: 'Test board', finalJeopardy: { category: 'Final', clue: 'Final clue', response: 'Answer' }, rounds: [{ id: 'round', pointValues: [200, 400], categories: [{ id: 'category', name: 'Category', questions: [{ id: 'clue', value: 200, clue: 'Test clue', response: 'Test answer' }, { id: 'dd', value: 400, clue: 'DD clue', response: 'DD answer', isDailyDouble: true }] }] }],
   }));
   let root = createRoot(document.getElementById('root')!);
   const state = gm.createSession('board');
@@ -133,6 +133,7 @@ test('host remembers its room across browser closures, reconnects, and clears it
     await act(async () => handlers.get(E.GAME_STATE)!(structuredClone(state)));
     const revealButton = [...document.querySelectorAll('button')].find(button => button.textContent === 'Show Clue (Space)')!;
     assert.ok(document.activeElement === revealButton, 'selecting a card moves focus out of settings and onto the clue action');
+    assert.match(document.body.textContent!, /Start Final Jeopardy/);
     const beforeReveal = emitted.length;
     const space = new window.KeyboardEvent('keydown', { code: 'Space', key: ' ', bubbles: true, cancelable: true });
     await act(async () => document.activeElement!.dispatchEvent(space));
@@ -143,6 +144,7 @@ test('host remembers its room across browser closures, reconnects, and clears it
     gm.setAnswerTime(state.roomCode, 0);
     gm.recordBuzz(state.roomCode, player.id, player.name, Date.now());
     await act(async () => handlers.get(E.GAME_STATE)!(structuredClone(state)));
+    assert.doesNotMatch(document.body.textContent!, /Start Final Jeopardy/);
     const beforeCorrect = emitted.length;
     confirmCommand = false;
     await act(async () => document.body.dispatchEvent(new window.KeyboardEvent('keydown', { code: 'KeyY', key: 'y', bubbles: true })));
@@ -176,6 +178,7 @@ test('host remembers its room across browser closures, reconnects, and clears it
     await act(async () => handlers.get(E.GAME_STATE)!(structuredClone(state)));
     const activate = [...document.querySelectorAll('button')].find(b => b.textContent === 'Activate Daily Double (Space)')!;
     assert.ok(activate, 'Daily Double selection shows an activation step');
+    assert.match(document.body.textContent!, /Start Final Jeopardy/);
     const beforeActivate = emitted.length;
     const activateSpace = new window.KeyboardEvent('keydown', { code: 'Space', key: ' ', bubbles: true, cancelable: true });
     await act(async () => document.activeElement!.dispatchEvent(activateSpace));
@@ -187,6 +190,7 @@ test('host remembers its room across browser closures, reconnects, and clears it
     gm.overrideDDWager(state.roomCode, 500);
     gm.revealDailyDouble(state.roomCode);
     await act(async () => handlers.get(E.GAME_STATE)!(structuredClone(state)));
+    assert.doesNotMatch(document.body.textContent!, /Start Final Jeopardy/);
     const beforeReject = emitted.length;
     await act(async () => document.body.dispatchEvent(new window.KeyboardEvent('keydown', { code: 'KeyN', key: 'n', bubbles: true })));
     assert.deepEqual(emitted.slice(beforeReject), [{ event: E.HOST_SCORE, payload: {
