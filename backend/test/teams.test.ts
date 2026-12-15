@@ -169,19 +169,29 @@ test('team socket controls require a host and Daily Double device availability f
   function client(id: string) {
     const handlers = new Map<string, (...args: any[]) => void>();
     const rooms = new Set<string>();
+    const received = new Map<string, unknown>();
     connect({
       id, rooms,
       join: (r: string) => rooms.add(r),
+      leave: (r: string) => rooms.delete(r),
       on: (event: string, handler: (...args: any[]) => void) => handlers.set(event, handler),
-      emit: () => {},
+      emit: (event: string, value: unknown) => received.set(event, value),
     });
-    return { send: (event: string, ...args: any[]) => handlers.get(event)?.(...args) };
+    return { received, send: (event: string, ...args: any[]) => handlers.get(event)?.(...args) };
   }
   const host = client('team-host');
   const first = client('team-first');
   const second = client('team-second');
+  const visitor = client('team-visitor');
   try {
     let ack: any;
+    visitor.send(E.GET_STATE, { roomCode: room });
+    assert.equal(visitor.received.has(E.GAME_STATE), false);
+    visitor.send(E.PLAYER_REJOIN, { roomCode: room, playerId: alice.id });
+    assert.equal(visitor.received.has(E.PLAYER_JOINED), false);
+    assert.equal(visitor.received.has(E.PLAYER_REJOIN_FAILED), true);
+    const token = gm.getPlayerReconnectToken(room, alice.id)!;
+    assert.equal(JSON.stringify(session).includes(token), false);
     first.send(E.HOST_SET_MODE, { roomCode: room, mode: 'individual' }, (r: any) => { ack = r; });
     assert.equal(ack.ok, false);
     assert.equal(session.mode, 'teams');
@@ -196,8 +206,8 @@ test('team socket controls require a host and Daily Double device availability f
     // The host can still adjust an automatic assignment before starting.
     for (const player of session.players) gm.assignTeam(room, player.id, player.id === alice.id || player.id === bob.id ? blue.id : session.teams[1].id);
     gm.setCaptain(room, blue.id, alice.id);
-    first.send(E.PLAYER_REJOIN, { roomCode: room, playerId: alice.id });
-    second.send(E.PLAYER_REJOIN, { roomCode: room, playerId: bob.id });
+    first.send(E.PLAYER_REJOIN, { roomCode: room, playerId: alice.id, reconnectToken: gm.getPlayerReconnectToken(room, alice.id) });
+    second.send(E.PLAYER_REJOIN, { roomCode: room, playerId: bob.id, reconnectToken: gm.getPlayerReconnectToken(room, bob.id) });
     host.send(E.HOST_START, { roomCode: room }, (r: any) => { ack = r; });
     assert.equal(ack.ok, true);
     gm.setLastCorrectPlayer(room, bob.id);
@@ -207,8 +217,15 @@ test('team socket controls require a host and Daily Double device availability f
     assert.equal(session.dailyDouble?.hasDevice, true);
     first.send('disconnect');
     assert.equal(session.dailyDouble?.hasDevice, false);
-    first.send(E.PLAYER_REJOIN, { roomCode: room, playerId: alice.id });
+    first.send(E.PLAYER_REJOIN, { roomCode: room, playerId: alice.id, reconnectToken: gm.getPlayerReconnectToken(room, alice.id) });
     assert.equal(session.dailyDouble?.hasDevice, true);
+    const replacement = client('team-replacement');
+    replacement.send(E.PLAYER_REJOIN, { roomCode: room, playerId: alice.id, reconnectToken: token });
+    assert.equal(replacement.received.has(E.PLAYER_JOINED), true);
+    first.received.delete(E.GAME_STATE);
+    first.send(E.GET_STATE, { roomCode: room });
+    assert.equal(first.received.has(E.GAME_STATE), false);
+    replacement.send('disconnect');
     host.send(E.HOST_SET_CAPTAIN, { roomCode: room, teamId: blue.id, playerId: bob.id }, (r: any) => { ack = r; });
     assert.equal(ack.ok, true);
     assert.equal(session.dailyDouble?.playerId, bob.id);

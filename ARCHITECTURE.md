@@ -42,7 +42,7 @@ Canonical types live in `backend/src/shared/types.ts`, imported by the frontend 
 | `Board` | A saved board: a list of `rounds`, optional Final Jeopardy config. Persisted to disk. |
 | `Round` | One grid: `{ id, name?, categories, pointValues }`. A board plays through `rounds` in order (Jeopardy!, Double Jeopardy!, ...). |
 | `Category` / `Question` | A round's grid content. A `Question` may be flagged `isDailyDouble`. Question ids are UUIDs, unique across the whole board (not just within a round) — this is what lets `answeredQuestions` stay a single flat list while still being able to tell whether a *specific round* is complete. |
-| `GameState` | The full state of one live session: `mode` (`individual` or `teams`), `teams`, players, buzzer state (incl. `buzzLockouts` and the configurable `settings.lockoutMs`), active question, `currentRoundIndex`, Daily Double sub-state, Final Jeopardy public sub-state, `phase`. Broadcast wholesale to every client on every change via `game:state`. |
+| `GameState` | The full state of one live session: `mode` (`individual` or `teams`), `teams`, players, buzzer state (incl. `buzzLockouts` and the configurable `settings.lockoutMs`), active question, `currentRoundIndex`, Daily Double sub-state, Final Jeopardy public sub-state, `phase`. Broadcast to the authenticated host and joined players of the room on changes via `game:state`. |
 | `Player` | `{ id, name, score, color, teamId?, stats? }`. `stats` (`correct`/`wrong`/`buzzes`/`earlyBuzzes`) is populated lazily on first use. |
 | `DailyDoubleState` | Sub-state while a Daily Double wager is being collected (see [Daily Double](#daily-double)). |
 | `FinalPublicState` | The *public* Final Jeopardy state broadcast to all clients. Wagers and answers are hidden here until revealed — see [Final Jeopardy](#final-jeopardy). |
@@ -206,10 +206,10 @@ Convention: `host:*` and `player:*` (and bare verbs like `buzz`) are **client �
 |---|---|---|---|
 | `host:create` | → server | `{ boardId }` | Creates a session, generates a room code, joins host to `<room>`, `host:<room>`, `hostpanel:<room>`. Replies `host:created` with `{ roomCode, state }`. |
 | `host:join` | → server | `{ roomCode }` | Rejoin as host after a refresh. Replies with `game:state`, or `error` if the room's gone. |
-| `player:join` | → server | `{ roomCode, name, color }` | Adds a new player. Replies `player:joined` to the caller, then `game:state` to the room. |
+| `player:join` | → server | `{ roomCode, name, color }` | Adds a new player. Replies `player:joined` with the reconnect credential to the caller, then `game:state` to the room. |
 | `host:add-player` | → server | `{ roomCode, name, color }` | Host adds a player who has no phone of their own (see [Daily Double](#daily-double) for why this matters). |
 | `host:buzz-player` | → server (ack) | `{ roomCode, playerId }` | Host-only test buzz for a player in this room. Uses the same rate limit, game-manager buzz logic, broadcasts, and collection timer as phone buzzes. Ack: `{ ok, outcome?, error? }`; outcome is `won`, `early`, `locked-out`, `recorded`, or `ignored`. Does not bind the host socket to the player or mark a wagering device as connected. |
-| `player:rejoin` | → server | `{ roomCode, playerId }` | Reconnect flow (e.g. phone screen locked) — re-associates the socket with an existing player id without creating a new player. |
+| `player:rejoin` | → server | `{ roomCode, playerId, reconnectToken }` | Restores a player session using the private credential returned on join. The credential expires when the host removes the player or the room closes. |
 | `buzz` | → server | — | Records a buzz for the calling socket's player. Rate-limited server-side to ~10 presses/sec per socket. Outcome depends on state — see [Buzzer](#buzzer) below. `won` broadcasts `buzz:winner` + `game:state`; `early`/`locked-out` reply `buzz:locked-out` to the caller (and push a stats-only `game:state` to the host panel); `ignored` replies `buzz:too-late`. |
 | `host:enable-buzzer` | → server | `{ roomCode }` | Opens the buzzer. Broadcasts `buzzer:open`. |
 | `host:reset-buzzer` | → server | `{ roomCode }` | Re-opens the buzzer after a wrong answer, clearing the previous winner. Broadcasts `buzzer:open`. |
@@ -236,7 +236,7 @@ Convention: `host:*` and `player:*` (and bare verbs like `buzz`) are **client �
 | `host:end-game` | → server | `{ roomCode }` | Sets `phase` to `finished` (see [Phase / end-game](#phase--end-game)), tearing down any in-progress Final Jeopardy secrets. Valid at any point, including mid-Final-Jeopardy. |
 | `host:resume-game` | → server | `{ roomCode }` | Moves `phase` back to `playing` — undoes an accidental `host:end-game`. |
 | `host:end` | → server | `{ roomCode }` | Broadcasts `game:ended`, tears down Final Jeopardy secrets, deletes the session entirely. Irreversible — this is "Close Room" in the host UI, distinct from `host:end-game`. |
-| `get:state` | → server | `{ roomCode }` | Any client can request a state resync; replies `game:state` to the caller only. |
+| `get:state` | → server | `{ roomCode }` | A joined player or host can request a state resync for their room. The server replies only to the caller. |
 | `game:state` | ← server | `GameState` | The full session state. Sent after nearly every mutation — this is the one event every client type listens to. |
 | `buzz:winner` | ← server | `{ playerId, playerName, timestamp }` | Broadcast the moment someone wins the buzz. |
 | `buzz:too-late` | ← server | — | Sent to a socket whose buzz was `ignored` (no active question, or the game has ended). |

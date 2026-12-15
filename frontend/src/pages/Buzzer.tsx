@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { socket } from '../socket';
 import { useGameStore } from '../store/gameStore';
-import type { GameState } from '@shared/types';
+import type { GameState, Player } from '@shared/types';
 import { PERMANENT_LOCKOUT } from '@shared/types';
 import { SOCKET_EVENTS } from '@shared/socketEvents';
 import { LIMITS } from '@shared/limits';
@@ -19,7 +19,7 @@ import { formatScore } from '../utils/format';
 type BuzzerPhase = 'join' | 'lobby' | 'waiting' | 'armed' | 'open' | 'winner' | 'too-late' | 'locked-out' | 'incorrect' | 'finished' | 'closed';
 
 function rejoinKey(roomCode: string | undefined) {
-  return `jeopardy:player:${roomCode ?? ''}`;
+  return `jeopardy:player-reconnect:${roomCode ?? ''}`;
 }
 
 export default function Buzzer() {
@@ -83,8 +83,14 @@ export default function Buzzer() {
   useEffect(() => {
     if (!roomCode) return;
     function tryRejoin() {
-      const savedId = localStorage.getItem(rejoinKey(roomCode));
-      if (savedId) socket.emit(SOCKET_EVENTS.PLAYER_REJOIN, { roomCode, playerId: savedId });
+      try {
+        const saved = JSON.parse(localStorage.getItem(rejoinKey(roomCode)) ?? 'null');
+        if (typeof saved?.playerId === 'string' && typeof saved.reconnectToken === 'string') {
+          socket.emit(SOCKET_EVENTS.PLAYER_REJOIN, { roomCode, playerId: saved.playerId, reconnectToken: saved.reconnectToken });
+        }
+      } catch {
+        // The player can still join normally with storage disabled.
+      }
     }
     tryRejoin();
     socket.on('connect', tryRejoin);
@@ -113,9 +119,9 @@ export default function Buzzer() {
         else setPhase('waiting');
       }
     });
-    socket.on(SOCKET_EVENTS.PLAYER_JOINED, ({ player, state }: { player: { id: string; name: string }; state: GameState }) => {
+    socket.on(SOCKET_EVENTS.PLAYER_JOINED, ({ player, state, reconnectToken }: { player: Player; state: GameState; reconnectToken?: string }) => {
       setMyId(player.id);
-      setMyPlayer(player as any);
+      setMyPlayer(player);
       setGameState(state);
       setWinnerName(state.buzzedPlayerName ?? 'Another player');
       if (state.phase === 'lobby') setPhase('lobby');
@@ -124,7 +130,11 @@ export default function Buzzer() {
         const alreadyBuzzed = state.buzzHistory?.some(entry => entry.playerId === player.id);
         setPhase(state.buzzedPlayerId === player.id ? 'winner' : state.buzzWindow && !alreadyBuzzed ? 'open' : 'too-late');
       } else setPhase(state.buzzerState === 'open' ? 'open' : 'waiting');
-      if (roomCode) localStorage.setItem(rejoinKey(roomCode), player.id);
+      if (roomCode && reconnectToken) {
+        try {
+          localStorage.setItem(rejoinKey(roomCode), JSON.stringify({ playerId: player.id, reconnectToken }));
+        } catch { /* Rejoining requires browser storage. */ }
+      }
     });
     socket.on(SOCKET_EVENTS.BUZZ_WINNER, ({ playerId, playerName }: { playerId: string; playerName: string }) => {
       if (playerId === myIdRef.current) {
@@ -149,7 +159,21 @@ export default function Buzzer() {
     });
     socket.on(SOCKET_EVENTS.BUZZER_OPEN, () => setPhase(prev => prev === 'locked-out' ? prev : 'open'));
     socket.on(SOCKET_EVENTS.BUZZER_LOCKED, () => setPhase(prev => prev === 'winner' || prev === 'too-late' || prev === 'locked-out' ? prev : 'waiting'));
-    socket.on(SOCKET_EVENTS.GAME_ENDED, () => setPhase('closed'));
+    function clearReconnect() {
+      try { localStorage.removeItem(rejoinKey(roomCode)); } catch { /* Storage may be disabled. */ }
+    }
+    function onRejoinFailed(event: { roomCode: string }) {
+      if (event.roomCode !== roomCode) return;
+      clearReconnect();
+      setMyId('');
+      setMyPlayer(null);
+      setPhase('join');
+    }
+    socket.on(SOCKET_EVENTS.PLAYER_REJOIN_FAILED, onRejoinFailed);
+    socket.on(SOCKET_EVENTS.GAME_ENDED, () => {
+      clearReconnect();
+      setPhase('closed');
+    });
     socket.on('error', ({ message }: { message: string }) => setError(message));
     return () => {
       socket.off(SOCKET_EVENTS.GAME_STATE);
@@ -161,6 +185,7 @@ export default function Buzzer() {
       socket.off(SOCKET_EVENTS.BUZZER_OPEN);
       socket.off(SOCKET_EVENTS.BUZZER_LOCKED);
       socket.off(SOCKET_EVENTS.GAME_ENDED);
+      socket.off(SOCKET_EVENTS.PLAYER_REJOIN_FAILED, onRejoinFailed);
       socket.off('error');
     };
   }, [roomCode]);

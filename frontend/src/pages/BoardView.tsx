@@ -169,7 +169,6 @@ function BoardScreen({ roomClosed, onRoomClosed, fullscreenButton }: {
   useEffect(() => {
     if (!roomCode) return;
     let previousPhase: GameState['phase'] | null = null;
-    void emitHostSession(SOCKET_EVENTS.HOST_JOIN, { roomCode }).catch(console.error);
     socket.on(SOCKET_EVENTS.GAME_STATE, (state: GameState) => {
       if (state.phase === 'lobby') void preloadGameIntro().catch(() => {});
       if (previousPhase === 'lobby' && state.phase === 'playing' && !state.activeQuestionId) {
@@ -204,7 +203,7 @@ function BoardScreen({ roomClosed, onRoomClosed, fullscreenButton }: {
       setTimeout(() => setRoundSplash(null), 3000);
     });
     socket.on(SOCKET_EVENTS.GAME_ENDED, () => { stopIntro.current?.(); onRoomClosed(true); });
-    socket.emit(SOCKET_EVENTS.GET_STATE, { roomCode });
+    void emitHostSession(SOCKET_EVENTS.HOST_JOIN, { roomCode }).catch(console.error);
     return () => {
       stopIntro.current?.();
       socket.off('game:state');
