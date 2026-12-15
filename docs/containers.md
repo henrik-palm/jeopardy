@@ -239,6 +239,14 @@ To restore into an initialized volume while the app is stopped:
 cat jeopardy-data.tar.gz | docker compose run --rm -T --no-deps --user root --entrypoint sh app -c 'tar -xzf - -C /app/data && chown -R node:node /app/data'
 ```
 
+Keep a protected copy of the archive off the Pi. Rehearse a restore into an
+empty disposable volume on a separate machine using the same image digest. Use
+an administrator-controlled copy of the archive and restrict access because
+it contains private boards and any recordings. Verify a known board, an
+attached media file, its owner record and the legacy ownership marker if SSO
+was used. The release workflow rehearses this with disposable fixture data.
+Verify your actual backup separately before relying on it for recovery.
+
 Restore into an empty volume for an exact replacement. Rebuild an upgrade with
 `docker compose up -d --build` (include the proxy file's `-f` when using it).
 Check `/api/health`, the container health status, and a real game after upgrades.
