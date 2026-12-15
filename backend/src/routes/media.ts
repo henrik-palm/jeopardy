@@ -1,11 +1,12 @@
 import { Router } from 'express';
+import { rateLimit } from 'express-rate-limit';
 import multer from 'multer';
 import path from 'path';
 import fs from 'fs/promises';
 import { randomUUID as uuidv4 } from 'crypto';
 import { EXT_BY_MIME, MAX_MEDIA_BYTES } from '../mediaTypes.js';
 import { matchesMediaFile } from '../storage/mediaValidation.js';
-import { isUploadedMediaFilename, mediaOwner } from '../storage/mediaAccess.js';
+import { mediaOwner, uploadedMediaPath } from '../storage/mediaAccess.js';
 import { getHostUser } from '../middleware/adminAuth.js';
 import { reserveTransfer, STREAM_REQUEST_TIMEOUT_MS } from '../storage/transferLimits.js';
 import { requireHostPasscode } from '../middleware/requireHostPasscode.js';
@@ -53,9 +54,18 @@ const upload = multer({
   },
 });
 
+const mediaWriteLimit = rateLimit({
+  windowMs: 60_000,
+  limit: 30,
+  keyGenerator: req => getHostUser(req.headers, req.get('X-Host-Passcode'))!.id,
+  message: { error: 'Too many media changes. Try again in a minute.' },
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+});
+
 const router = Router();
 
-router.post('/upload', requireHostPasscode, (req, res, next) => {
+router.post('/upload', requireHostPasscode, mediaWriteLimit, (req, res, next) => {
   const owner = getHostUser(req.headers, req.header('X-Host-Passcode'))!.id;
   void prepareMediaUploadDirectory().then(async () => {
     await fs.mkdir(STAGING_DIR, { recursive: true, mode: 0o700 });
@@ -70,19 +80,22 @@ router.post('/upload', requireHostPasscode, (req, res, next) => {
   if (!req.file) return res.status(400).json({ error: 'No file uploaded' });
   const file = req.file;
   const ownerId = getHostUser(req.headers, req.header('X-Host-Passcode'))!.id;
+  const stagedFile = uploadedMediaPath(STAGING_DIR, file.filename);
+  const ownerFile = uploadedMediaPath(OWNERS_DIR, file.filename, '.json');
+  const mediaFile = uploadedMediaPath(MEDIA_DIR, file.filename);
+  if (!stagedFile || !ownerFile || !mediaFile) return next(new Error('Invalid staged media filename.'));
   try {
-    if (!await matchesMediaFile(file.path)) {
-      await fs.unlink(file.path);
+    if (!await matchesMediaFile(stagedFile)) {
+      await fs.unlink(stagedFile);
       return res.status(415).json({ error: 'The file does not match the declared media type.' });
     }
     await fs.mkdir(MEDIA_DIR, { recursive: true });
     await fs.mkdir(OWNERS_DIR, { recursive: true });
-    const ownerFile = path.join(OWNERS_DIR, `${file.filename}.json`);
     await fs.writeFile(ownerFile, JSON.stringify({ ownerId }), { flag: 'wx' });
-    try { await fs.rename(file.path, path.join(MEDIA_DIR, file.filename)); }
+    try { await fs.rename(stagedFile, mediaFile); }
     catch (error) { await fs.unlink(ownerFile).catch(() => {}); throw error; }
   } catch (error) {
-    await fs.unlink(file.path).catch(() => {});
+    await fs.unlink(stagedFile).catch(() => {});
     return next(error);
   }
   const mediaType = req.file.mimetype.startsWith('audio/') ? 'audio'
@@ -94,15 +107,16 @@ router.post('/upload', requireHostPasscode, (req, res, next) => {
   });
 });
 
-router.delete('/:filename', requireHostPasscode, async (req, res) => {
+router.delete('/:filename', requireHostPasscode, mediaWriteLimit, async (req, res) => {
   const { filename } = req.params;
-  if (!isUploadedMediaFilename(filename)) return res.status(404).json({ error: 'File not found' });
+  const ownerFile = uploadedMediaPath(OWNERS_DIR, filename, '.json');
+  const mediaFile = uploadedMediaPath(MEDIA_DIR, filename);
+  if (!ownerFile || !mediaFile) return res.status(404).json({ error: 'File not found' });
   try {
     const user = getHostUser(req.headers, req.header('X-Host-Passcode'))!;
-    const ownerFile = path.join(OWNERS_DIR, `${filename}.json`);
     const owner = await mediaOwner(filename);
     if (owner !== user.id) return res.status(404).json({ error: 'File not found' });
-    await fs.unlink(path.join(MEDIA_DIR, filename));
+    await fs.unlink(mediaFile);
     await fs.unlink(ownerFile).catch(() => {});
     res.status(204).send();
   } catch {

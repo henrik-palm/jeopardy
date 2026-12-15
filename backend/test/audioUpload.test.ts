@@ -42,6 +42,18 @@ test('audio uploads retain their content and return audio media with a matching 
       headers: process.env.HOST_PASSCODE ? { 'X-Host-Passcode': process.env.HOST_PASSCODE } : {},
     });
     assert.equal(invalid.status, 415);
+
+    const successfulUploads = Object.keys(EXT_BY_MIME).filter(mime => mime.startsWith('audio/')).length;
+    const uploadUrl = `http://127.0.0.1:${address.port}/api/media/upload`;
+    const headers = process.env.HOST_PASSCODE ? { 'X-Host-Passcode': process.env.HOST_PASSCODE } : {};
+    for (let count = successfulUploads + 1; count < 30; count++) {
+      const empty = await fetch(uploadUrl, { method: 'POST', headers });
+      assert.equal(empty.status, 400);
+      await empty.arrayBuffer();
+    }
+    const limited = await fetch(uploadUrl, { method: 'POST', headers });
+    assert.equal(limited.status, 429);
+    assert.ok(limited.headers.has('Retry-After'));
   } finally {
     await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
     if (previous === undefined) delete process.env.DATA_DIR;

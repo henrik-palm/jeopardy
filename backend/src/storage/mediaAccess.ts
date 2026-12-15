@@ -6,12 +6,20 @@ import { getBoard, listBoards } from './boardStorage.js';
 
 const dataDir = process.env.DATA_DIR ?? './data';
 
-export function isUploadedMediaFilename(filename: string): boolean {
+function isUploadedMediaFilename(filename: string): boolean {
   return /^[\w-][\w.-]*\.[a-z0-9]+$/i.test(filename) && Object.hasOwn(CONTENT_TYPE_BY_EXT, path.extname(filename).toLowerCase());
 }
 
+export function uploadedMediaPath(directory: string, filename: string, suffix: '' | '.json' = ''): string | null {
+  if (!isUploadedMediaFilename(filename)) return null;
+  const root = path.resolve(directory);
+  const target = path.resolve(root, `${filename}${suffix}`);
+  return target.startsWith(root + path.sep) ? target : null;
+}
+
 export async function mediaOwner(filename: string): Promise<string> {
-  const file = path.join(dataDir, 'media-owners', `${filename}.json`);
+  const file = uploadedMediaPath(path.join(dataDir, 'media-owners'), filename, '.json');
+  if (!file) throw new Error('Invalid uploaded media filename.');
   try {
     return JSON.parse(await fs.readFile(file, 'utf8')).ownerId;
   } catch (error) {

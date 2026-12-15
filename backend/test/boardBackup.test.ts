@@ -159,6 +159,10 @@ test('board backups restore a complete playable copy and reject damaged archives
   assert.equal((await fetch(`${base}/boards/${bobCopy.id}`, { headers: sso('alice') })).status, 404);
   const protectedUrl = `${base}${bobCopy.finalJeopardy!.mediaUrl}`;
   assert.equal((await fetch(protectedUrl, { headers: sso('bob') })).status, 200);
+  const videoRange = await fetch(protectedUrl, { headers: { ...sso('bob'), Range: 'bytes=0-7' } });
+  assert.equal(videoRange.status, 206);
+  assert.match(videoRange.headers.get('RateLimit-Policy') ?? '', /q=600/);
+  assert.deepEqual(Buffer.from(await videoRange.arrayBuffer()), Buffer.from(mediaFixture('.mp4').subarray(0, 8)));
   assert.equal((await fetch(protectedUrl, { headers: sso('alice') })).status, 404);
   const fabricated = await createBoard({ name: 'Foreign media reference', finalJeopardy: bobCopy.finalJeopardy }, sso('alice'));
   assert.equal((await fetch(`${base}/boards/${fabricated.id}/backup`, { headers: sso('alice') })).status, 422);
