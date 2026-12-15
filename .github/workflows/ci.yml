@@ -59,7 +59,7 @@ jobs:
         run: docker image save jeopardy-ci -o "$RUNNER_TEMP/jeopardy.tar"
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
-          go-version: '1.26.x'
+          go-version: '1.27.3' # Minimum required by OSV-Scanner v2.7.1
           cache: false
       - name: Scan the tested image
         run: |
