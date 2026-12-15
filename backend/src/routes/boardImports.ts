@@ -1,14 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { raw, Router, type Request, type Response } from 'express';
 import { getHostUser } from '../middleware/adminAuth.js';
 import { BACKUP_CHUNK_BYTES, MAX_BACKUP_BYTES } from '../shared/limits.js';
+import { backupReservationBytes, CHUNK_REQUEST_TIMEOUT_MS, reserveTransfer } from '../storage/transferLimits.js';
 import { BoardBackupError, importBoardBackup } from '../storage/boardBackup.js';
 
-const directory = path.join(process.env.DATA_DIR ?? './data', '.board-uploads');
+import { boardUploadDirectory, prepareBoardUploadDirectory } from '../storage/boardUploadDirectory.js';
 const idleTimeoutMs = 60 * 60 * 1000;
 
 type ImportStatus =
@@ -22,25 +23,13 @@ type Upload = {
   size: number;
   nextChunk: number;
   writing: boolean;
+  release: () => void;
   result: ImportStatus;
   expiry?: NodeJS.Timeout;
 };
 
 const uploads = new Map<string, Upload>();
-let prepareDirectory: Promise<void> | undefined;
 const router = Router();
-
-export function prepareBoardUploadDirectory() {
-  // The app runs in a single process. Uploads left by a previous process cannot resume.
-  prepareDirectory ??= (async () => {
-    await rm(directory, { recursive: true, force: true });
-    await mkdir(directory, { recursive: true, mode: 0o700 });
-  })().catch(error => {
-    prepareDirectory = undefined;
-    throw error;
-  });
-  return prepareDirectory;
-}
 
 function ownerId(req: Request) {
   return getHostUser(req.headers, req.header('X-Host-Passcode'))!.id;
@@ -64,7 +53,7 @@ function refreshExpiry(id: string, upload: Upload) {
       return;
     }
     uploads.delete(id);
-    void removeArchive(upload.filename);
+    void removeArchive(upload.filename).finally(upload.release);
   }, idleTimeoutMs).unref();
 }
 
@@ -78,11 +67,26 @@ router.post('/', async (req, res, next) => {
   }
   try {
     await prepareBoardUploadDirectory();
+    const owner = ownerId(req);
+    const completed = [...uploads].filter(([, upload]) =>
+      upload.result.status === 'complete' || upload.result.status === 'failed');
+    const oldest = completed.filter(([, upload]) => upload.ownerId === owner);
+    for (const [id, upload] of oldest.slice(0, Math.max(0, oldest.length - 23))) {
+      clearTimeout(upload.expiry);
+      uploads.delete(id);
+    }
+    for (const [id, upload] of completed.slice(0, Math.max(0, completed.length - 499))) {
+      clearTimeout(upload.expiry);
+      uploads.delete(id);
+    }
+    const release = await reserveTransfer(owner, backupReservationBytes(size), boardUploadDirectory);
+    if (!release) return res.status(429).json({ error: 'Upload capacity exceeded. Try again after another transfer finishes.' });
     const id = randomUUID();
-    const filename = path.join(directory, id);
-    await writeFile(filename, '', { flag: 'wx', mode: 0o600 });
+    const filename = path.join(boardUploadDirectory, id);
+    try { await writeFile(filename, '', { flag: 'wx', mode: 0o600 }); }
+    catch (error) { release(); throw error; }
     const upload: Upload = {
-      ownerId: ownerId(req), filename, size, nextChunk: 0, writing: false, result: { status: 'uploading' },
+      ownerId: owner, filename, size, nextChunk: 0, writing: false, release, result: { status: 'uploading' },
     };
     uploads.set(id, upload);
     refreshExpiry(id, upload);
@@ -107,7 +111,9 @@ router.put('/:uploadId/chunks/:index', (req, res, next) => {
     return res.status(409).json({ error: 'This ZIP chunk is out of order or already uploading.' });
   }
   upload.writing = true;
+  const timeout = setTimeout(() => req.destroy(), CHUNK_REQUEST_TIMEOUT_MS).unref();
   readChunk(req, res, async error => {
+    clearTimeout(timeout);
     try {
       if (error?.status === 413) return res.status(413).json({ error: 'The ZIP chunk exceeds the upload limit.' });
       if (error) return next(error);
@@ -144,6 +150,7 @@ async function finishImport(id: string, upload: Upload) {
     };
   }
   await removeArchive(upload.filename);
+  upload.release();
   upload.result = result;
   refreshExpiry(id, upload);
 }

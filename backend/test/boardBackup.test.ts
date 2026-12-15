@@ -104,7 +104,8 @@ test('board backups restore a complete playable copy and reject damaged archives
   const rejected = await importBackup(damaged);
   assert.equal(rejected.status, 400);
   assert.match((await rejected.json()).error, /Damaged backup file/);
-  assert.deepEqual(await readdir(data), []);
+  assert.deepEqual(await readdir(data), ['.board-uploads']);
+  assert.deepEqual(await readdir(path.join(data, '.board-uploads')), []);
 
   const imported = await importBackup(backup);
   assert.equal(imported.status, 201);

@@ -10,8 +10,9 @@ import { getHostUser } from './middleware/adminAuth.js';
 import { listOwnedSessions } from './socket/gameManager.js';
 import { requireHostPasscode } from './middleware/requireHostPasscode.js';
 import boardsRouter from './routes/boards.js';
-import { prepareBoardUploadDirectory } from './routes/boardImports.js';
-import mediaRouter from './routes/media.js';
+import { prepareBoardUploadDirectory } from './storage/boardUploadDirectory.js';
+import mediaRouter, { prepareMediaUploadDirectory } from './routes/media.js';
+import { applySocketLimits } from './socket/socketLimits.js';
 import { registerSocketHandlers } from './socket/socketHandler.js';
 import { CONTENT_TYPE_BY_EXT } from './mediaTypes.js';
 import { httpMcpRouter } from './mcp/http.js';
@@ -25,7 +26,10 @@ const app = express();
 const httpServer = createServer(app);
 void prepareBoardUploadDirectory().catch(error => console.error('Could not prepare board upload directory:', error));
 
+void prepareMediaUploadDirectory().catch(error => console.error('Could not prepare media upload directory:', error));
+
 const io = new Server(httpServer, {
+  maxHttpBufferSize: 16 * 1024,
   cors: { origin: '*', methods: ['GET', 'POST'] },
   // An authenticated browser must not lend its SSO cookie to another site's socket.
   allowRequest: (req, callback) => {
@@ -78,6 +82,7 @@ app.use((err: Error, _req: express.Request, res: express.Response, next: express
   res.status(400).json({ error: err.message });
 });
 
+applySocketLimits(io);
 registerSocketHandlers(io);
 
 // Serve built React frontend in production (after `npm run build`)
