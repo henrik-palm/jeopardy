@@ -207,11 +207,9 @@ health checks, and standalone passcode use do not claim legacy resources.
 
 ## Data, upgrades and backup
 
-Uploads share a storage quota of 8 GiB per account and 32 GiB per instance
-for saved media. Standalone mode uses one account. Backup imports and media
-uploads also reserve disk space during transfer and can return a capacity
-error when uploads are already in progress or free space is low.
-
+Backup imports and media uploads reserve disk space during transfer. An upload
+can return a capacity error when other transfers are in progress or free space
+is low.
 
 Boards and uploads live in the named `jeopardy_data` volume at `/app/data`, and
 survive container replacement. Active games live in memory and are lost on a
