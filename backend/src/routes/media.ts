@@ -7,7 +7,6 @@ import { EXT_BY_MIME, MAX_MEDIA_BYTES } from '../mediaTypes.js';
 import { matchesMediaFile } from '../storage/mediaValidation.js';
 import { isUploadedMediaFilename, mediaOwner } from '../storage/mediaAccess.js';
 import { getHostUser } from '../middleware/adminAuth.js';
-import { MediaQuotaError, publishWithinMediaQuota } from '../storage/mediaQuota.js';
 import { reserveTransfer, STREAM_REQUEST_TIMEOUT_MS } from '../storage/transferLimits.js';
 import { requireHostPasscode } from '../middleware/requireHostPasscode.js';
 
@@ -76,17 +75,14 @@ router.post('/upload', requireHostPasscode, (req, res, next) => {
       await fs.unlink(file.path);
       return res.status(415).json({ error: 'The file does not match the declared media type.' });
     }
-    await publishWithinMediaQuota(ownerId, file.size, async () => {
-      await fs.mkdir(MEDIA_DIR, { recursive: true });
-      await fs.mkdir(OWNERS_DIR, { recursive: true });
-      const ownerFile = path.join(OWNERS_DIR, `${file.filename}.json`);
-      await fs.writeFile(ownerFile, JSON.stringify({ ownerId }), { flag: 'wx' });
-      try { await fs.rename(file.path, path.join(MEDIA_DIR, file.filename)); }
-      catch (error) { await fs.unlink(ownerFile).catch(() => {}); throw error; }
-    });
+    await fs.mkdir(MEDIA_DIR, { recursive: true });
+    await fs.mkdir(OWNERS_DIR, { recursive: true });
+    const ownerFile = path.join(OWNERS_DIR, `${file.filename}.json`);
+    await fs.writeFile(ownerFile, JSON.stringify({ ownerId }), { flag: 'wx' });
+    try { await fs.rename(file.path, path.join(MEDIA_DIR, file.filename)); }
+    catch (error) { await fs.unlink(ownerFile).catch(() => {}); throw error; }
   } catch (error) {
     await fs.unlink(file.path).catch(() => {});
-    if (error instanceof MediaQuotaError) return res.status(507).json({ error: error.message });
     return next(error);
   }
   const mediaType = req.file.mimetype.startsWith('audio/') ? 'audio'

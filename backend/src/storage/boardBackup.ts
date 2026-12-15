@@ -12,7 +12,6 @@ import yazl from 'yazl';
 import { CONTENT_TYPE_BY_EXT, MAX_MEDIA_BYTES } from '../mediaTypes.js';
 import type { Board } from '../types.js';
 import { boardUploadDirectory, prepareBoardUploadDirectory } from './boardUploadDirectory.js';
-import { MediaQuotaError, publishWithinMediaQuota } from './mediaQuota.js';
 import { canReadUploadedMedia } from './mediaAccess.js';
 import { matchesMediaFile } from './mediaValidation.js';
 import { LOCAL_OWNER } from '../middleware/adminAuth.js';
@@ -162,7 +161,6 @@ export async function importBoardBackup(zipPath: string, ownerId = LOCAL_OWNER):
   try {
     const zip = await openPromise(zipPath, { autoClose: false, strictFileNames: true });
     let board: Board;
-    let mediaBytes = 0;
     const filenames = new Map<string, string>();
     try {
       const archive = await readArchive(zip);
@@ -176,7 +174,6 @@ export async function importBoardBackup(zipPath: string, ownerId = LOCAL_OWNER):
 
       for (const [source, destination] of filenames) {
         const entry = archive.files.get(source)!;
-        mediaBytes += entry.uncompressedSize;
         const staged = path.join(staging, destination);
         await pipeline(readEntry(zip, entry), createWriteStream(staged));
         if (!await matchesMediaFile(staged)) throw new BoardBackupError(`The uploaded media does not match its format: ${source}`);
@@ -190,23 +187,20 @@ export async function importBoardBackup(zipPath: string, ownerId = LOCAL_OWNER):
       await closed;
     }
 
-    return await publishWithinMediaQuota(ownerId, mediaBytes, async () => {
-      await fs.mkdir(MEDIA_DIR, { recursive: true });
-      const ownersDir = path.join(DATA_DIR, 'media-owners');
-      await fs.mkdir(ownersDir, { recursive: true });
-      for (const filename of filenames.values()) {
-        const destination = path.join(MEDIA_DIR, filename);
-        await fs.rename(path.join(staging, filename), destination);
-        published.push(destination);
-        const ownerFile = path.join(ownersDir, `${filename}.json`);
-        published.push(ownerFile);
-        await fs.writeFile(ownerFile, JSON.stringify({ ownerId }), { flag: 'wx' });
-      }
-      return await createBoard(board, ownerId);
-    });
+    await fs.mkdir(MEDIA_DIR, { recursive: true });
+    const ownersDir = path.join(DATA_DIR, 'media-owners');
+    await fs.mkdir(ownersDir, { recursive: true });
+    for (const filename of filenames.values()) {
+      const destination = path.join(MEDIA_DIR, filename);
+      await fs.rename(path.join(staging, filename), destination);
+      published.push(destination);
+      const ownerFile = path.join(ownersDir, `${filename}.json`);
+      published.push(ownerFile);
+      await fs.writeFile(ownerFile, JSON.stringify({ ownerId }), { flag: 'wx' });
+    }
+    return await createBoard(board, ownerId);
   } catch (error) {
     await Promise.all(published.map(filename => fs.rm(filename, { force: true })));
-    if (error instanceof MediaQuotaError) throw new BoardBackupError(error.message);
     throw error;
   } finally {
     await fs.rm(staging, { recursive: true, force: true })
