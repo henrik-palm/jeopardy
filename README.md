@@ -86,7 +86,9 @@ nix run .#dev
 ```
 
 This installs the locked dependencies and starts both development servers in one
-terminal. Open http://localhost:3001, or `http://YOUR_LAN_IP:3001` on other devices.
+terminal. Open http://localhost:3001. For a trusted LAN development session,
+run `JEOPARDY_DEV_LAN=1 nix run .#dev` and open
+`http://YOUR_LAN_IP:3001` on other devices.
 Frontend changes reload automatically; backend changes restart the server and
 clear active games. Vite serves the app on port 3001 and proxies API, media, and
 Socket.IO traffic to the backend on port 3002. Ctrl+C stops both servers.
@@ -98,7 +100,7 @@ The root `npm run dev` script below is Windows-specific.
 
 ### Node.js
 
-**Prerequisites:** Node.js 18+
+**Prerequisites:** Node.js 24
 
 ```bash
 # 1. Clone and install
@@ -111,7 +113,7 @@ npm run dev
 ```
 
 - **Dashboard / Editor:** http://localhost:3001
-- **Share with players (LAN):** http://YOUR_LAN_IP:3001
+- **Share with players (LAN):** Set `JEOPARDY_DEV_LAN=1` before starting development servers, or run the built app.
 
 > For a full local + deployment guide, see [SETUP.md](SETUP.md). For the REST API and Socket.io event reference, see [ARCHITECTURE.md](ARCHITECTURE.md).
 

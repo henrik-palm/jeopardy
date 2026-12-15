@@ -18,6 +18,7 @@ import { httpMcpRouter } from './mcp/http.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT ?? 3001);
+const listenAddress = process.argv.includes('--loopback') ? '127.0.0.1' : '0.0.0.0';
 const DATA_DIR = process.env.DATA_DIR ?? './data';
 
 const app = express();
@@ -92,10 +93,10 @@ if (existsSync(publicPath)) {
   });
 }
 
-httpServer.listen(PORT, '0.0.0.0', () => {
+httpServer.listen(PORT, listenAddress, () => {
   console.log(`\n>> Jeopardy server running`);
   console.log(`   Local:   http://localhost:${PORT}`);
-  const nets = networkInterfaces();
+  const nets = listenAddress === '0.0.0.0' ? networkInterfaces() : {};
   for (const ifaces of Object.values(nets)) {
     for (const iface of (ifaces ?? [])) {
       if (iface.family === 'IPv4' && !iface.internal) {
