@@ -1,3 +1,4 @@
+import { mediaFixture } from './mediaFixtures.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mkdtemp, mkdir, rm, writeFile, readFile } from 'node:fs/promises';
@@ -158,7 +159,7 @@ test('the first SSO host claims legacy resources and identities isolate boards, 
     assert.deepEqual(gm.listOwnedSessions(aliceId), []);
 
     const form = new FormData();
-    form.append('file', new Blob(['test audio'], { type: 'audio/mpeg' }), 'clue.mp3');
+    form.append('file', new Blob([mediaFixture('.mp3')], { type: 'audio/mpeg' }), 'clue.mp3');
     const upload = await fetch(`${base}/media/upload`, { method: 'POST', headers: headers('alice'), body: form }).then(r => r.json());
     assert.ok(upload.filename);
     assert.equal((await fetch(`${base}/media/${upload.filename}`, { method: 'DELETE', headers: headers('bob') })).status, 404);

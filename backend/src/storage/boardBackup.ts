@@ -11,6 +11,9 @@ import { openPromise, type Entry, type ZipFile } from 'yauzl';
 import yazl from 'yazl';
 import { CONTENT_TYPE_BY_EXT, MAX_MEDIA_BYTES } from '../mediaTypes.js';
 import type { Board } from '../types.js';
+import { boardUploadDirectory, prepareBoardUploadDirectory } from './boardUploadDirectory.js';
+import { canReadUploadedMedia } from './mediaAccess.js';
+import { matchesMediaFile } from './mediaValidation.js';
 import { LOCAL_OWNER } from '../middleware/adminAuth.js';
 import { createBoard } from './boardStorage.js';
 import { MAX_BOARD_JSON_BYTES, MAX_BACKUP_CONTENT_BYTES } from '../shared/limits.js';
@@ -50,7 +53,7 @@ function checkSize(entries: number, bytes: number) {
   }
 }
 
-export async function exportBoardBackup(board: Board) {
+export async function exportBoardBackup(board: Board, userId = board.ownerId ?? LOCAL_OWNER) {
   validateBoard(board);
   const { ownerId: _ownerId, shared: _shared, ...portableBoard } = board;
   const manifest = Buffer.from(JSON.stringify({ version: VERSION, board: portableBoard }, null, 2));
@@ -65,7 +68,7 @@ export async function exportBoardBackup(board: Board) {
     const stat = await fs.lstat(localPath).catch((error: NodeJS.ErrnoException) => {
       if (error.code !== 'ENOENT') throw error;
     });
-    if (!stat?.isFile()) throw new BoardBackupError(`Missing uploaded media: ${filename}`);
+    if (!stat?.isFile() || !await canReadUploadedMedia(filename, userId)) throw new BoardBackupError(`Missing uploaded media: ${filename}`);
     if (stat.size > MAX_MEDIA_BYTES) throw new BoardBackupError(`Uploaded media exceeds 200 MiB: ${filename}`);
     bytes += stat.size;
     checkSize(filenames.size + 1, bytes);
@@ -152,8 +155,8 @@ async function readArchive(zip: ZipFile) {
 }
 
 export async function importBoardBackup(zipPath: string, ownerId = LOCAL_OWNER): Promise<Board> {
-  await fs.mkdir(DATA_DIR, { recursive: true });
-  const staging = await fs.mkdtemp(path.join(DATA_DIR, '.board-import-'));
+  await prepareBoardUploadDirectory();
+  const staging = await fs.mkdtemp(path.join(boardUploadDirectory, 'import-'));
   const published: string[] = [];
   try {
     const zip = await openPromise(zipPath, { autoClose: false, strictFileNames: true });
@@ -171,7 +174,9 @@ export async function importBoardBackup(zipPath: string, ownerId = LOCAL_OWNER):
 
       for (const [source, destination] of filenames) {
         const entry = archive.files.get(source)!;
-        await pipeline(readEntry(zip, entry), createWriteStream(path.join(staging, destination)));
+        const staged = path.join(staging, destination);
+        await pipeline(readEntry(zip, entry), createWriteStream(staged));
+        if (!await matchesMediaFile(staged)) throw new BoardBackupError(`The uploaded media does not match its format: ${source}`);
       }
       for (const { item, field, filename } of references) {
         item[field] = `/media/${filenames.get(filename)}`;

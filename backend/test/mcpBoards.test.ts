@@ -1,3 +1,4 @@
+import { mediaFixture } from './mediaFixtures.js';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -21,6 +22,7 @@ test('stdio board tools preserve access checks, versioned saves, and backup medi
   delete process.env.PROXY_AUTH_TOKEN;
   t.after(() => { process.env = env; });
   const { default: boardsRouter } = await import('../src/routes/boards.js');
+  const { serveMedia } = await import('../src/routes/serveMedia.js');
   const { default: mediaRouter } = await import('../src/routes/media.js');
   const { ssoOwnerId } = await import('../src/middleware/adminAuth.js');
   const storage = await import('../src/storage/boardStorage.js');
@@ -36,7 +38,7 @@ test('stdio board tools preserve access checks, versioned saves, and backup medi
     next();
   });
   app.use('/api/media', mediaRouter);
-  app.use('/media', express.static(path.join(dir, 'media'), { index: false }));
+  app.use('/media', serveMedia);
   let raceOnNextUpdate = false;
   app.use('/api/boards', async (req, _res, next) => {
     if (req.method === 'PUT' && raceOnNextUpdate) {
@@ -116,7 +118,7 @@ test('stdio board tools preserve access checks, versioned saves, and backup medi
   assert.deepEqual(latest.rounds, saved.rounds);
 
   const call = (name: string, args: Record<string, unknown>, host = client) => host.callTool({ name, arguments: args });
-  const audio = Buffer.from('test audio fixture');
+  const audio = Buffer.from(mediaFixture('.mp3'));
   await writeFile(path.join(fileDir, 'clue.mp3'), audio);
   const uploaded = await call('upload_media', { filename: 'clue.mp3' });
   assert.equal(uploaded.isError, undefined, JSON.stringify(uploaded.content));

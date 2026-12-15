@@ -42,7 +42,10 @@ There are two hostnames pointing to the same app and shared game state:
 The public hostname deliberately has no dashboard or board API. Open the
 projection on the admin hostname and authenticate that browser too. Host-created
 rooms automatically use the public hostname for player links and QR codes.
-Public media URLs are accessible without login; do not upload private material.
+Uploaded clue media is served only to authenticated hosts. Its owner can share
+it with other hosts through a shared board. Player devices do not fetch clue
+media. In standalone mode the browser receives a media-only session cookie
+after authenticating with the host passcode.
 
 1. Copy `.env.example` to `.env` if needed. Set **different** `ADMIN_HOST` and
    `PLAYER_HOST` values and point both DNS names at Traefik.
@@ -173,7 +176,7 @@ the board. Collaborators can start their own game rooms from the board.
 The dashboard also shows **My active games**.
 The room list is fetched from the server, so owners can resume from another
 browser/device. Running games remain in memory and disappear after a restart or
-idle expiration. Anonymous player joining and public media delivery are unchanged.
+idle expiration. Anonymous players can still join via the public player hostname.
 Uploads can only be deleted by their owner; media URLs themselves remain public.
 Standalone passcode mode uses one shared local account. It cannot access boards
 already assigned to SSO identities.
@@ -207,6 +210,10 @@ health checks, and standalone passcode use do not claim legacy resources.
 
 ## Data, upgrades and backup
 
+Backup imports and media uploads reserve disk space during transfer. An upload
+can return a capacity error when other transfers are in progress or free space
+is low.
+
 Boards and uploads live in the named `jeopardy_data` volume at `/app/data`, and
 survive container replacement. Active games live in memory and are lost on a
 restart; upgrade between games. The image runs as the unprivileged `node` user
@@ -231,6 +238,14 @@ To restore into an initialized volume while the app is stopped:
 ```sh
 cat jeopardy-data.tar.gz | docker compose run --rm -T --no-deps --user root --entrypoint sh app -c 'tar -xzf - -C /app/data && chown -R node:node /app/data'
 ```
+
+Keep a protected copy of the archive off the Pi. Rehearse a restore into an
+empty disposable volume on a separate machine using the same image digest. Use
+an administrator-controlled copy of the archive and restrict access because
+it contains private boards and any recordings. Verify a known board, an
+attached media file, its owner record and the legacy ownership marker if SSO
+was used. The release workflow rehearses this with disposable fixture data.
+Verify your actual backup separately before relying on it for recovery.
 
 Restore into an empty volume for an exact replacement. Rebuild an upgrade with
 `docker compose up -d --build` (include the proxy file's `-f` when using it).

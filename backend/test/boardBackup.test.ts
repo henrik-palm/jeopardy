@@ -1,3 +1,4 @@
+import { mediaFixture } from './mediaFixtures.js';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdtemp, readFile, readdir, rename, rm } from 'node:fs/promises';
@@ -26,12 +27,13 @@ test('board backups restore a complete playable copy and reject damaged archives
   });
 
   const { default: boardsRouter } = await import('../src/routes/boards.js');
+  const { serveMedia } = await import('../src/routes/serveMedia.js');
   const { default: mediaRouter } = await import('../src/routes/media.js');
   const app = express();
   app.use(express.json());
   app.use('/boards', boardsRouter);
   app.use('/uploads', mediaRouter);
-  app.use('/media', express.static(path.join(data, 'media')));
+  app.use('/media', serveMedia);
   const server = app.listen(0, '127.0.0.1');
   t.after(() => new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())));
   await once(server, 'listening');
@@ -40,7 +42,7 @@ test('board backups restore a complete playable copy and reject damaged archives
   const base = `http://127.0.0.1:${address.port}`;
   const headers = { 'X-Host-Passcode': passcode };
 
-  async function upload(type: string, bytes: string, auth: HeadersInit = headers): Promise<string> {
+  async function upload(type: string, bytes: Uint8Array<ArrayBuffer>, auth: HeadersInit = headers): Promise<string> {
     const form = new FormData();
     form.append('file', new Blob([bytes], { type }), 'media');
     const response = await fetch(`${base}/uploads/upload`, { method: 'POST', headers: auth, body: form });
@@ -64,9 +66,9 @@ test('board backups restore a complete playable copy and reject damaged archives
     return fetch(`${base}/boards/import`, { method: 'POST', headers: auth, body: form });
   }
 
-  const image = await upload('image/png', 'image data');
-  const audio = await upload('audio/mpeg', 'narration data');
-  const video = await upload('video/mp4', 'video data');
+  const image = await upload('image/png', mediaFixture('.png'));
+  const audio = await upload('audio/mpeg', mediaFixture('.mp3'));
+  const video = await upload('video/mp4', mediaFixture('.mp4'));
   const youtube = 'https://www.youtube.com/watch?v=example';
   const question = {
     id: 'question', value: 200, clue: 'A clue', response: 'A response', isDailyDouble: true,
@@ -98,13 +100,14 @@ test('board backups restore a complete playable copy and reject damaged archives
   assert.equal((await importBackup(backup, {})).status, 401);
 
   const damaged = Buffer.from(backup);
-  const videoOffset = damaged.indexOf('video data');
+  const videoOffset = damaged.indexOf('video fixture marker');
   assert.ok(videoOffset >= 0);
   damaged[videoOffset] = 'V'.charCodeAt(0);
   const rejected = await importBackup(damaged);
   assert.equal(rejected.status, 400);
   assert.match((await rejected.json()).error, /Damaged backup file/);
-  assert.deepEqual(await readdir(data), []);
+  assert.deepEqual(await readdir(data), ['.board-uploads']);
+  assert.deepEqual(await readdir(path.join(data, '.board-uploads')), []);
 
   const imported = await importBackup(backup);
   assert.equal(imported.status, 201);
@@ -117,15 +120,18 @@ test('board backups restore a complete playable copy and reject damaged archives
   assert.deepEqual(copiedFinal, {
     ...finalJeopardy, mediaUrl: copiedFinal.mediaUrl, clueAudioUrl: copiedClue.clueAudioUrl, responseMediaUrl: copiedClue.mediaUrl,
   });
+  const cookie = (await fetch(`${base}/boards/${id}`, { headers })).headers.get('set-cookie')!;
+  assert.match(cookie, /HttpOnly; SameSite=Strict/);
   for (const [url, originalUrl, bytes] of [
-    [copiedClue.mediaUrl, image, 'image data'],
-    [copiedClue.clueAudioUrl, audio, 'narration data'],
-    [copiedFinal.mediaUrl, video, 'video data'],
+    [copiedClue.mediaUrl, image, mediaFixture('.png')],
+    [copiedClue.clueAudioUrl, audio, mediaFixture('.mp3')],
+    [copiedFinal.mediaUrl, video, mediaFixture('.mp4')],
   ]) {
     assert.notEqual(url, originalUrl);
-    const response = await fetch(`${base}${url}`);
+    assert.equal((await fetch(`${base}${url}`)).status, 404);
+    const response = await fetch(`${base}${url}`, { headers: { Cookie: cookie.split(';')[0] } });
     assert.equal(response.status, 200);
-    assert.equal(await response.text(), bytes);
+    assert.deepEqual(Buffer.from(await response.arrayBuffer()), Buffer.from(bytes as Uint8Array));
   }
   assert.equal((await readdir(path.join(data, 'media'))).length, 3);
 
@@ -151,13 +157,31 @@ test('board backups restore a complete playable copy and reject damaged archives
   assert.equal(bobCopy.ownerId, JSON.stringify(['https://sso.example', 'bob']));
   assert.equal(bobCopy.shared, undefined);
   assert.equal((await fetch(`${base}/boards/${bobCopy.id}`, { headers: sso('alice') })).status, 404);
+  const protectedUrl = `${base}${bobCopy.finalJeopardy!.mediaUrl}`;
+  assert.equal((await fetch(protectedUrl, { headers: sso('bob') })).status, 200);
+  const videoRange = await fetch(protectedUrl, { headers: { ...sso('bob'), Range: 'bytes=0-7' } });
+  assert.equal(videoRange.status, 206);
+  assert.match(videoRange.headers.get('RateLimit-Policy') ?? '', /q=600/);
+  assert.deepEqual(Buffer.from(await videoRange.arrayBuffer()), Buffer.from(mediaFixture('.mp4').subarray(0, 8)));
+  assert.equal((await fetch(protectedUrl, { headers: sso('alice') })).status, 404);
+  const fabricated = await createBoard({ name: 'Foreign media reference', finalJeopardy: bobCopy.finalJeopardy }, sso('alice'));
+  assert.equal((await fetch(`${base}/boards/${fabricated.id}/backup`, { headers: sso('alice') })).status, 422);
+  const sharing = await fetch(`${base}/boards/${bobCopy.id}/sharing`, {
+    method: 'PATCH',
+    headers: { ...sso('bob'), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ shared: true }),
+  });
+  assert.equal(sharing.status, 200);
+  assert.equal((await fetch(protectedUrl, { headers: sso('alice'), method: 'HEAD' })).status, 200);
+  assert.equal((await fetch(protectedUrl)).status, 404);
   const filename = path.basename(bobCopy.finalJeopardy!.mediaUrl!);
   const mediaOwner = JSON.parse(await readFile(path.join(data, 'media-owners', `${filename}.json`), 'utf8'));
   assert.equal(mediaOwner.ownerId, bobCopy.ownerId);
   assert.equal((await fetch(`${base}/uploads/${filename}`, { method: 'DELETE', headers: sso('alice') })).status, 404);
   assert.equal((await fetch(`${base}/uploads/${filename}`, { method: 'DELETE', headers: sso('bob') })).status, 204);
 
-  const bigVideoBytes = 'a'.repeat(BACKUP_CHUNK_BYTES);
+  const bigVideoBytes = new Uint8Array(BACKUP_CHUNK_BYTES);
+  bigVideoBytes.set(mediaFixture('.mp4'));
   const bigVideo = await upload('video/mp4', bigVideoBytes, sso('bob'));
   const bigBoard = await createBoard({
     name: 'Large backup',
@@ -210,7 +234,7 @@ test('board backups restore a complete playable copy and reject damaged archives
   const restored = await (await fetch(`${base}/boards/${result.boardId}`, { headers: sso('bob') })).json() as Board;
   assert.equal(restored.ownerId, bobCopy.ownerId);
   assert.equal(restored.name, bigBoard.name);
-  const restoredVideo = await fetch(`${base}${restored.finalJeopardy!.mediaUrl}`);
+  const restoredVideo = await fetch(`${base}${restored.finalJeopardy!.mediaUrl}`, { headers: sso('bob') });
   assert.equal(restoredVideo.status, 200);
-  assert.ok(await restoredVideo.text() === bigVideoBytes, 'restored video matches the exported bytes');
+  assert.deepEqual(Buffer.from(await restoredVideo.arrayBuffer()), Buffer.from(bigVideoBytes));
 });

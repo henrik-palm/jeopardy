@@ -57,10 +57,13 @@ The frontend automatically proxies API, media, and socket requests to the backen
 
 Everyone is on the same Wi-Fi. The host's laptop runs the server, the TV is plugged in, and players connect from their phones.
 
-**Step 1:** Start the dev server on the host's laptop:
-```bash
-npm run dev
-```
+**Step 1:** Allow frontend development traffic on the trusted Wi-Fi network.
+
+On Mac or Linux, run `JEOPARDY_DEV_LAN=1 nix run .#dev`. On Windows PowerShell,
+run `$env:JEOPARDY_DEV_LAN = '1'` and then `npm run dev`. If you start the two
+development servers separately, run the frontend with
+`npm run dev --prefix frontend -- --host 0.0.0.0`. The development backend
+listens on loopback and Vite proxies requests to it.
 
 **Step 2:** Find the laptop's local IP address.
 - **Mac:** `ipconfig getifaddr en0`

@@ -300,7 +300,9 @@ export default function ClueMedia({ mediaType, mediaUrl, paused: gamePaused, hid
       style={{ visibility: hideVideo ? 'hidden' : 'visible' }} aria-hidden={hideVideo} aria-label="Clue video" className="max-h-[60dvh] object-contain mb-6 rounded w-full" /></>;
   }
   if (mediaType === 'youtube') {
-    const src = new URL(getYouTubeEmbedUrl(mediaUrl));
+    const embed = getYouTubeEmbedUrl(mediaUrl);
+    if (!embed) return null;
+    const src = new URL(embed);
     src.searchParams.set('enablejsapi', '1');
     src.searchParams.set('autoplay', initiallyPaused.current ? '0' : '1');
     return (

@@ -67,7 +67,9 @@ export default function BoardMediaPreview({ type, url, status }: {
   if (type === 'video') return <video ref={element => { mediaRef.current = element; }} src={url} muted playsInline
     onLoadedMetadata={sync} aria-label="Board video preview" className="mb-3 max-h-64 w-full rounded-lg bg-black object-contain" />;
   if (type === 'audio') return <audio ref={element => { mediaRef.current = element; }} src={url} muted onLoadedMetadata={sync} aria-label="Board audio monitor" />;
-  const src = new URL(getYouTubeEmbedUrl(url));
+  const embed = getYouTubeEmbedUrl(url);
+  if (!embed) return null;
+  const src = new URL(embed);
   src.searchParams.set('enablejsapi', '1');
   src.searchParams.set('autoplay', '0');
   src.searchParams.set('mute', '1');

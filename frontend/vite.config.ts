@@ -20,7 +20,7 @@ export default defineConfig({
   server: {
     port: 3001,
     strictPort: true,
-    host: true, // bind to 0.0.0.0 so LAN devices can reach the dev server
+    host: process.env.JEOPARDY_DEV_LAN === '1' ? '0.0.0.0' : '127.0.0.1',
     proxy: {
       '/api': 'http://127.0.0.1:3002',
       '/media': 'http://127.0.0.1:3002',

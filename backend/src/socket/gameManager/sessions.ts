@@ -1,5 +1,5 @@
 import { normalizeJoinBaseUrl } from '../../shared/joinUrl.js';
-import { randomBytes, randomUUID as uuidv4 } from 'crypto';
+import { randomBytes, randomInt, randomUUID as uuidv4 } from 'crypto';
 import type { GameState, Player } from '../../types.js';
 import { getStartGameError } from '../../shared/lobby.js';
 import { LIMITS } from '../../shared/limits.js';
@@ -18,7 +18,7 @@ export function getPlayerReconnectToken(roomCode: string, playerId: string): str
 // ── Session CRUD ─────────────────────────────────────────────────────────────
 
 function generateRoomCode(): string {
-  return Math.random().toString(36).substring(2, 7).toUpperCase();
+  return randomInt(36 ** 5).toString(36).padStart(5, '0').toUpperCase();
 }
 
 export function createSession(boardId: string, ownerId = 'local'): GameState {
@@ -101,9 +101,13 @@ export function isNameTaken(session: GameState, name: string, excludePlayerId?: 
   return session.players.some(p => p.id !== excludePlayerId && p.name.trim().toLowerCase() === normalized);
 }
 
+export function canCreateSession(ownerId: string): boolean {
+  return sessions.size < 100 && listOwnedSessions(ownerId).length < 10;
+}
+
 export function addPlayer(roomCode: string, name: string, color: string): Player | null {
   const session = sessions.get(roomCode);
-  if (!session || (session.mode === 'teams' && session.phase !== 'lobby')) return null;
+  if (!session || session.players.length >= 100 || (session.mode === 'teams' && session.phase !== 'lobby')) return null;
   if (isNameTaken(session, name)) return null;
   const player: Player = { id: uuidv4(), name, score: 0, color, teamId: null };
   session.players.push(player);

@@ -186,6 +186,7 @@ export function registerSocketHandlers(io: Server) {
         if (socket.disconnected) return;
         const existing = roomCode ? gm.getSession(roomCode) : undefined;
         const resumed = existing?.boardId === boardId;
+        if (!resumed && !gm.canCreateSession(user.id)) return socket.emit('error', { message: 'Too many active games' });
         const session = resumed ? existing! : gm.createSession(boardId, user.id);
         socket.join(session.roomCode);
         socket.join(`host:${session.roomCode}`);

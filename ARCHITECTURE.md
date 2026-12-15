@@ -79,7 +79,7 @@ $DATA_DIR/
 ├── boards/
 │   └── <board-id>.json     # one file per board, see Board type above
 └── media/
-    └── <uuid>.<ext>        # uploaded images/video, served at /media/<filename>
+    └── <uuid>.<ext>        # authenticated uploads, served at /media/<filename>
 ```
 
 `DATA_DIR` defaults to `./data` and is overridden via the `DATA_DIR` env var (see [SETUP.md](SETUP.md#environment-variables)). There is no database — `boardStorage.ts` reads/writes these JSON files directly, and `listBoards()` parses every file's metadata on each call (fine at the scale of a handful of local boards).
@@ -173,8 +173,8 @@ The API has no schema validation or conditional update support (such as `If-Matc
 
 | Method | Path | Body | Response | Notes |
 |---|---|---|---|---|
-| `POST` | `/api/media/upload` | `multipart/form-data`, field `file` | `{ filename, url, mediaType }` | Accepts JPEG/PNG/GIF/WebP and MP4/WebM/Ogg, 200 MB max. `url` is a relative path (`/media/<filename>`) served statically. |
-| `DELETE` | `/api/media/:filename` | — | `204` | Filename is sanitized with `path.basename` to prevent path traversal. |
+| `POST` | `/api/media/upload` | `multipart/form-data`, field `file` | `{ filename, url, mediaType }` | Accepts JPEG/PNG/GIF/WebP and MP4/WebM/Ogg, 200 MB max. `url` is a relative path (`/media/<filename>`) and requires host access. File signatures are checked before publication. |
+| `DELETE` | `/api/media/:filename` | — | `204` | A host can delete only a file they own. |
 
 ### Health
 

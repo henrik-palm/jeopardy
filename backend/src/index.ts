@@ -10,21 +10,35 @@ import { getHostUser } from './middleware/adminAuth.js';
 import { listOwnedSessions } from './socket/gameManager.js';
 import { requireHostPasscode } from './middleware/requireHostPasscode.js';
 import boardsRouter from './routes/boards.js';
-import { prepareBoardUploadDirectory } from './routes/boardImports.js';
-import mediaRouter from './routes/media.js';
+import { prepareBoardUploadDirectory } from './storage/boardUploadDirectory.js';
+import mediaRouter, { prepareMediaUploadDirectory } from './routes/media.js';
+import { applySocketLimits } from './socket/socketLimits.js';
 import { registerSocketHandlers } from './socket/socketHandler.js';
-import { CONTENT_TYPE_BY_EXT } from './mediaTypes.js';
+import { serveMedia } from './routes/serveMedia.js';
 import { httpMcpRouter } from './mcp/http.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT ?? 3001);
+const listenAddress = process.argv.includes('--loopback') ? '127.0.0.1' : '0.0.0.0';
 const DATA_DIR = process.env.DATA_DIR ?? './data';
 
 const app = express();
+app.disable('x-powered-by');
+app.use((_req, res, next) => {
+  res.set({
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+  });
+  next();
+});
 const httpServer = createServer(app);
 void prepareBoardUploadDirectory().catch(error => console.error('Could not prepare board upload directory:', error));
 
+void prepareMediaUploadDirectory().catch(error => console.error('Could not prepare media upload directory:', error));
+
 const io = new Server(httpServer, {
+  maxHttpBufferSize: 16 * 1024,
   cors: { origin: '*', methods: ['GET', 'POST'] },
   // An authenticated browser must not lend its SSO cookie to another site's socket.
   allowRequest: (req, callback) => {
@@ -46,16 +60,7 @@ app.use(httpMcpRouter(() => {
 app.use(cors());
 app.use(express.json({ limit: '10mb' }));
 
-// Serve uploaded media files
-const mediaPath = path.resolve(DATA_DIR, 'media');
-app.use('/media', express.static(mediaPath, {
-  index: false,
-  setHeaders: (res, filePath) => {
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    const ext = path.extname(filePath).toLowerCase();
-    res.setHeader('Content-Type', CONTENT_TYPE_BY_EXT[ext] ?? 'application/octet-stream');
-  },
-}));
+app.use('/media', serveMedia);
 
 app.get('/api/host-auth', requireHostPasscode, (req, res) => {
   const user = getHostUser(req.headers, req.header('X-Host-Passcode'))!;
@@ -77,11 +82,21 @@ app.use((err: Error, _req: express.Request, res: express.Response, next: express
   res.status(400).json({ error: err.message });
 });
 
+applySocketLimits(io);
 registerSocketHandlers(io);
 
 // Serve built React frontend in production (after `npm run build`)
 const publicPath = path.resolve(__dirname, '../public');
 if (existsSync(publicPath)) {
+  app.use((_req, res, next) => {
+    res.set('Content-Security-Policy', [
+      "default-src 'self'", "base-uri 'none'", "object-src 'none'", "frame-ancestors 'none'",
+      "script-src 'self'", "style-src 'self' 'unsafe-inline'",
+      "img-src 'self' data: blob: https: http:", "media-src 'self' data: blob: https: http:",
+      "frame-src https://www.youtube.com", "form-action 'self'",
+    ].join('; '));
+    next();
+  });
   app.use(express.static(publicPath));
   // SPA fallback — any non-API route returns index.html
   app.get('*', (req, res, next) => {
@@ -92,10 +107,10 @@ if (existsSync(publicPath)) {
   });
 }
 
-httpServer.listen(PORT, '0.0.0.0', () => {
+httpServer.listen(PORT, listenAddress, () => {
   console.log(`\n>> Jeopardy server running`);
   console.log(`   Local:   http://localhost:${PORT}`);
-  const nets = networkInterfaces();
+  const nets = listenAddress === '0.0.0.0' ? networkInterfaces() : {};
   for (const ifaces of Object.values(nets)) {
     for (const iface of (ifaces ?? [])) {
       if (iface.family === 'IPv4' && !iface.internal) {
