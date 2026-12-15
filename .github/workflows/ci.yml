@@ -53,14 +53,32 @@ jobs:
         run: docker build --label "org.opencontainers.image.revision=$GITHUB_SHA" -t jeopardy-ci .
       - name: Smoke test
         run: scripts/deploy/smoke-test.sh jeopardy-ci
+      - name: Rehearse restoring a data volume
+        run: scripts/deploy/restore-test.sh jeopardy-ci
       - name: Save tested image
+        run: docker image save jeopardy-ci -o "$RUNNER_TEMP/jeopardy.tar"
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: '1.26.x'
+          cache: false
+      - name: Scan the tested image
         run: |
-          set -o pipefail
-          docker image save jeopardy-ci | gzip -1 > "$RUNNER_TEMP/jeopardy.tar.gz"
+          go install github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.7.1
+          report="$RUNNER_TEMP/jeopardy-image-vulnerabilities.json"
+          scan_status=0
+          "$(go env GOPATH)/bin/osv-scanner" scan image --archive "$RUNNER_TEMP/jeopardy.tar" \
+            --format json --output-file "$report" || scan_status=$?
+          if [[ "$scan_status" != 0 && "$scan_status" != 1 ]]; then
+            exit "$scan_status"
+          fi
+          jq -e '(.results | type) == "array"' "$report" >/dev/null
+          gzip -1 "$RUNNER_TEMP/jeopardy.tar"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: jeopardy-arm64
-          path: ${{ runner.temp }}/jeopardy.tar.gz
+          path: |
+            ${{ runner.temp }}/jeopardy.tar.gz
+            ${{ runner.temp }}/jeopardy-image-vulnerabilities.json
           compression-level: 0
           retention-days: 7
           if-no-files-found: error
@@ -106,4 +124,7 @@ jobs:
       - name: Record release
         env:
           DIGEST: ${{ steps.publish.outputs.digest }}
-        run: printf 'Commit %s\n\nImage %s@%s\n' "$GITHUB_SHA" "$IMAGE" "$DIGEST" >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          printf 'Commit %s\n\nImage %s@%s\n' "$GITHUB_SHA" "$IMAGE" "$DIGEST" >> "$GITHUB_STEP_SUMMARY"
+          count=$(jq '[.results[]?.packages[]?.vulnerabilities[]?.id] | unique | length' "$RUNNER_TEMP/jeopardy-image-vulnerabilities.json")
+          printf '\nOSV advisories: %s. The jeopardy-arm64 artifact contains the report for this image.\n' "$count" >> "$GITHUB_STEP_SUMMARY"
