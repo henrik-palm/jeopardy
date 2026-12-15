@@ -4,7 +4,9 @@ import path from 'path';
 import fs from 'fs/promises';
 import { randomUUID as uuidv4 } from 'crypto';
 import { EXT_BY_MIME, MAX_MEDIA_BYTES } from '../mediaTypes.js';
-import { getHostUser, LOCAL_OWNER } from '../middleware/adminAuth.js';
+import { matchesMediaFile } from '../storage/mediaValidation.js';
+import { isUploadedMediaFilename, mediaOwner } from '../storage/mediaAccess.js';
+import { getHostUser } from '../middleware/adminAuth.js';
 import { MediaQuotaError, publishWithinMediaQuota } from '../storage/mediaQuota.js';
 import { reserveTransfer, STREAM_REQUEST_TIMEOUT_MS } from '../storage/transferLimits.js';
 import { requireHostPasscode } from '../middleware/requireHostPasscode.js';
@@ -70,6 +72,10 @@ router.post('/upload', requireHostPasscode, (req, res, next) => {
   const file = req.file;
   const ownerId = getHostUser(req.headers, req.header('X-Host-Passcode'))!.id;
   try {
+    if (!await matchesMediaFile(file.path)) {
+      await fs.unlink(file.path);
+      return res.status(415).json({ error: 'The file does not match the declared media type.' });
+    }
     await publishWithinMediaQuota(ownerId, file.size, async () => {
       await fs.mkdir(MEDIA_DIR, { recursive: true });
       await fs.mkdir(OWNERS_DIR, { recursive: true });
@@ -93,12 +99,12 @@ router.post('/upload', requireHostPasscode, (req, res, next) => {
 });
 
 router.delete('/:filename', requireHostPasscode, async (req, res) => {
-  const filename = path.basename(req.params.filename); // prevent path traversal
+  const { filename } = req.params;
+  if (!isUploadedMediaFilename(filename)) return res.status(404).json({ error: 'File not found' });
   try {
     const user = getHostUser(req.headers, req.header('X-Host-Passcode'))!;
     const ownerFile = path.join(OWNERS_DIR, `${filename}.json`);
-    const owner = await fs.readFile(ownerFile, 'utf8').then(text => JSON.parse(text).ownerId)
-      .catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return LOCAL_OWNER; throw error; });
+    const owner = await mediaOwner(filename);
     if (owner !== user.id) return res.status(404).json({ error: 'File not found' });
     await fs.unlink(path.join(MEDIA_DIR, filename));
     await fs.unlink(ownerFile).catch(() => {});

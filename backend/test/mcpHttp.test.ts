@@ -1,3 +1,4 @@
+import { mediaFixture } from './mediaFixtures.js';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
@@ -117,7 +118,7 @@ test('HTTP MCP authenticates every request and uses the board API user identity'
 
   const aliceFiles = path.join(transferRoot, createHash('sha256').update(ownerId).digest('hex'));
   await mkdir(aliceFiles, { recursive: true });
-  await writeFile(path.join(aliceFiles, 'recording.mp3'), 'test media');
+  await writeFile(path.join(aliceFiles, 'recording.mp3'), mediaFixture('.mp3'));
   const upload = { name: 'upload_media', arguments: { filename: 'recording.mp3' } };
   assert.equal((await bob.callTool(upload)).isError, true);
   assert.equal((await alice.callTool(upload)).structuredContent?.mediaType, 'audio');

@@ -38,7 +38,7 @@ router.get('/:id/backup', async (req, res, next) => {
     const board = await storage.getBoard(req.params.id);
     const user = getHostUser(req.headers, req.header('X-Host-Passcode'))!;
     if (!board || !canAccessBoard(board, user.id)) return res.status(404).json({ error: 'Board not found' });
-    const backup = await exportBoardBackup(board);
+    const backup = await exportBoardBackup(board, user.id);
     res.attachment(`${board.name.replace(/[<>:"/\\|?*\p{Cc}]/gu, '_').trim() || 'Board'}.zip`);
     res.set('Cache-Control', 'no-store');
     await pipeline(backup, res);

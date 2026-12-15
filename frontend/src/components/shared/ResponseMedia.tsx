@@ -22,7 +22,9 @@ export default function ResponseMedia({ responseMediaType, responseMediaUrl, aut
     return <video key={responseMediaUrl} src={responseMediaUrl} autoPlay={autoPlay} controls className="max-h-[50dvh] w-full object-contain rounded mt-3" />;
   }
   if (responseMediaType === 'youtube') {
-    const src = getYouTubeEmbedUrl(responseMediaUrl).replace('autoplay=1', `autoplay=${autoPlay ? 1 : 0}`);
+    const embed = getYouTubeEmbedUrl(responseMediaUrl);
+    if (!embed) return null;
+    const src = embed.replace('autoplay=1', `autoplay=${autoPlay ? 1 : 0}`);
     return (
       <div className="w-full aspect-video mt-3">
         <iframe key={src} title="Correct answer video" className="w-full h-full rounded" src={src} allow="autoplay; fullscreen" allowFullScreen />

@@ -42,7 +42,10 @@ There are two hostnames pointing to the same app and shared game state:
 The public hostname deliberately has no dashboard or board API. Open the
 projection on the admin hostname and authenticate that browser too. Host-created
 rooms automatically use the public hostname for player links and QR codes.
-Public media URLs are accessible without login; do not upload private material.
+Uploaded clue media is served only to authenticated hosts. Its owner can share
+it with other hosts through a shared board. Player devices do not fetch clue
+media. In standalone mode the browser receives a media-only session cookie
+after authenticating with the host passcode.
 
 1. Copy `.env.example` to `.env` if needed. Set **different** `ADMIN_HOST` and
    `PLAYER_HOST` values and point both DNS names at Traefik.
@@ -173,7 +176,7 @@ the board. Collaborators can start their own game rooms from the board.
 The dashboard also shows **My active games**.
 The room list is fetched from the server, so owners can resume from another
 browser/device. Running games remain in memory and disappear after a restart or
-idle expiration. Anonymous player joining and public media delivery are unchanged.
+idle expiration. Anonymous players can still join via the public player hostname.
 Uploads can only be deleted by their owner; media URLs themselves remain public.
 Standalone passcode mode uses one shared local account. It cannot access boards
 already assigned to SSO identities.

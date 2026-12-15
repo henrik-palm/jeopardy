@@ -62,7 +62,7 @@ services:
       traefik.http.routers.jeopardy-mcp.middlewares: jeopardy-public-headers
 
       # Public host exposes only player pages and their supporting resources.
-      traefik.http.routers.jeopardy-players.rule: Host(`${PLAYER_HOST}`) && (PathPrefix(`/buzz/`) || PathPrefix(`/qr/`) || PathPrefix(`/assets/`) || PathPrefix(`/media/`) || PathPrefix(`/audio/`) || PathPrefix(`/socket.io/`) || Path(`/api/health`))
+      traefik.http.routers.jeopardy-players.rule: Host(`${PLAYER_HOST}`) && (PathPrefix(`/buzz/`) || PathPrefix(`/qr/`) || PathPrefix(`/assets/`) || PathPrefix(`/audio/`) || PathPrefix(`/socket.io/`) || Path(`/api/health`))
       traefik.http.routers.jeopardy-players.entrypoints: ${TRAEFIK_ENTRYPOINT:-websecure}
       traefik.http.routers.jeopardy-players.tls: "true"
       traefik.http.routers.jeopardy-players.tls.certresolver: ${TRAEFIK_CERT_RESOLVER:-myresolver}
