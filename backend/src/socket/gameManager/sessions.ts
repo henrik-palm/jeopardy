@@ -1,9 +1,19 @@
 import { normalizeJoinBaseUrl } from '../../shared/joinUrl.js';
-import { randomUUID as uuidv4 } from 'crypto';
+import { randomBytes, randomUUID as uuidv4 } from 'crypto';
 import type { GameState, Player } from '../../types.js';
 import { getStartGameError } from '../../shared/lobby.js';
 import { LIMITS } from '../../shared/limits.js';
 import { sessions, sessionOwners, lastActivityAt, resetBuzzerFields } from './state.js';
+
+// Reconnect credentials are server-side and never part of a GameState broadcast.
+const reconnectTokens = new Map<string, string>();
+
+export function getPlayerReconnectToken(roomCode: string, playerId: string): string | undefined {
+  if (sessions.get(roomCode)?.players.some(player => player.id === playerId)) {
+    return reconnectTokens.get(playerId);
+  }
+  return undefined;
+}
 
 // ── Session CRUD ─────────────────────────────────────────────────────────────
 
@@ -63,6 +73,7 @@ export function getSession(roomCode: string): GameState | undefined {
 }
 
 export function deleteSession(roomCode: string) {
+  for (const player of sessions.get(roomCode)?.players ?? []) reconnectTokens.delete(player.id);
   sessions.delete(roomCode);
   sessionOwners.delete(roomCode);
   lastActivityAt.delete(roomCode);
@@ -96,6 +107,7 @@ export function addPlayer(roomCode: string, name: string, color: string): Player
   if (isNameTaken(session, name)) return null;
   const player: Player = { id: uuidv4(), name, score: 0, color, teamId: null };
   session.players.push(player);
+  reconnectTokens.set(player.id, randomBytes(32).toString('base64url'));
   return player;
 }
 
@@ -104,7 +116,9 @@ export function removePlayer(roomCode: string, playerId: string) {
   if (!session) return;
   if (session.mode === 'teams' && session.phase !== 'lobby') return;
   for (const team of session.teams) if (team.captainPlayerId === playerId) team.captainPlayerId = null;
+  if (!session.players.some(player => player.id === playerId)) return;
   session.players = session.players.filter(p => p.id !== playerId);
+  reconnectTokens.delete(playerId);
 }
 
 export function renamePlayer(roomCode: string, playerId: string, newName: string): { ok: boolean; error?: string } {

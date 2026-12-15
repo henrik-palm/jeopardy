@@ -6,13 +6,13 @@ import * as boardStorage from '../storage/boardStorage.js';
 import { registerFinalHandlers, cleanup as cleanupFinal } from './finalJeopardy.js';
 import { canAccessBoard, getHostUser } from '../middleware/adminAuth.js';
 import { ensureLegacyOwnership } from '../storage/legacyOwnership.js';
-import { hostActionUnavailable, hostStageChanged, onHost } from './hostAuth.js';
+import { hostActionUnavailable, hostStageChanged, onHost, requireHost } from './hostAuth.js';
 import { SOCKET_EVENTS } from '../shared/socketEvents.js';
 import { getStartGameError } from '../shared/lobby.js';
 import { LIMITS } from '../shared/limits.js';
 
 // Track which socket owns which player in which room
-const socketPlayers = new Map<string, { roomCode: string; playerId: string; playerName: string }>();
+const socketPlayers = new Map<string, { roomCode: string; playerId: string; playerName: string; socket: Socket }>();
 
 // Per-socket buzz rate limiting: drop anything beyond ~10 presses/sec.
 const BUZZ_RATE_LIMIT = 10;
@@ -20,6 +20,11 @@ const BUZZ_RATE_WINDOW_MS = 1000;
 const buzzTimestamps = new Map<string, number[]>();
 
 const buzzOpenedAt = new Map<string, number>(); // roomCode -> timestamp
+
+function releasePlayerSocket(socket: Socket, roomCode: string) {
+  socketPlayers.delete(socket.id);
+  if (!requireHost(socket, roomCode)) void socket.leave(roomCode);
+}
 
 function isRateLimited(socketId: string): boolean {
   const now = Date.now();
@@ -33,6 +38,10 @@ function isRateLimited(socketId: string): boolean {
 function endRoom(io: Server, roomCode: string) {
   buzzOpenedAt.delete(roomCode);
   io.to(roomCode).emit(SOCKET_EVENTS.GAME_ENDED, { roomCode });
+  for (const info of socketPlayers.values()) {
+    if (info.roomCode === roomCode) releasePlayerSocket(info.socket, roomCode);
+  }
+  io.socketsLeave([roomCode, `host:${roomCode}`, `hostpanel:${roomCode}`]);
   cleanupFinal(roomCode);
   gm.deleteSession(roomCode);
 }
@@ -209,15 +218,21 @@ export function registerSocketHandlers(io: Server) {
 
     // ── PLAYER: join a game room ─────────────────────────────────────────
     socket.on(SOCKET_EVENTS.PLAYER_JOIN, ({ roomCode, name, color }: { roomCode: string; name: string; color: string }) => {
+      const current = socketPlayers.get(socket.id);
+      if (current?.roomCode === roomCode) return socket.emit('error', { message: 'Already joined' });
       const session = gm.getSession(roomCode);
       if (!session) return socket.emit('error', { message: 'Room not found' });
       if (session.mode === 'teams' && session.phase !== 'lobby') return socket.emit('error', { message: 'Team games only accept new players in the lobby' });
       if (gm.isNameTaken(session, name)) return socket.emit('error', { message: 'That name is already taken in this game' });
       const player = gm.addPlayer(roomCode, name, color);
       if (!player) return socket.emit('error', { message: 'Could not join room' });
-      socketPlayers.set(socket.id, { roomCode, playerId: player.id, playerName: name });
+      if (current) {
+        releasePlayerSocket(socket, current.roomCode);
+        refreshDDDevice(current.roomCode);
+      }
+      socketPlayers.set(socket.id, { roomCode, playerId: player.id, playerName: player.name, socket });
       socket.join(roomCode);
-      socket.emit(SOCKET_EVENTS.PLAYER_JOINED, { player, state: gm.getSession(roomCode) });
+      socket.emit(SOCKET_EVENTS.PLAYER_JOINED, { player, state: gm.getSession(roomCode), reconnectToken: gm.getPlayerReconnectToken(roomCode, player.id) });
       io.to(roomCode).emit(SOCKET_EVENTS.GAME_STATE, gm.getSession(roomCode));
     });
 
@@ -237,15 +252,29 @@ export function registerSocketHandlers(io: Server) {
     });
 
     // ── PLAYER: rejoin after reconnect (e.g. phone screen locked) ────────
-    socket.on(SOCKET_EVENTS.PLAYER_REJOIN, ({ roomCode, playerId }: { roomCode: string; playerId: string }) => {
-      const session = gm.getSession(roomCode);
-      if (!session) return socket.emit('error', { message: 'Room not found' });
-      const player = session.players.find(p => p.id === playerId);
-      if (!player) return socket.emit('error', { message: 'Player no longer in this game' });
-      socketPlayers.set(socket.id, { roomCode, playerId: player.id, playerName: player.name });
+    socket.on(SOCKET_EVENTS.PLAYER_REJOIN, (payload: {
+      roomCode: string; playerId: string; reconnectToken?: string;
+    }) => {
+      const { roomCode, playerId, reconnectToken } = payload ?? {};
+      if (typeof roomCode !== 'string' || typeof playerId !== 'string') return;
+      const expected = gm.getPlayerReconnectToken(roomCode, playerId);
+      const current = socketPlayers.get(socket.id);
+      if (!expected || expected !== reconnectToken) {
+        return socket.emit(SOCKET_EVENTS.PLAYER_REJOIN_FAILED, { roomCode });
+      }
+      const session = gm.getSession(roomCode)!;
+      const player = session.players.find(p => p.id === playerId)!;
+      if (current && current.roomCode !== roomCode) {
+        releasePlayerSocket(socket, current.roomCode);
+        refreshDDDevice(current.roomCode);
+      }
+      for (const info of socketPlayers.values()) {
+        if (info.playerId === playerId && info.socket !== socket) releasePlayerSocket(info.socket, roomCode);
+      }
+      socketPlayers.set(socket.id, { roomCode, playerId: player.id, playerName: player.name, socket });
       socket.join(roomCode);
       refreshDDDevice(roomCode);
-      socket.emit(SOCKET_EVENTS.PLAYER_JOINED, { player, state: session });
+      socket.emit(SOCKET_EVENTS.PLAYER_JOINED, { player, state: session, reconnectToken });
       io.to(roomCode).emit(SOCKET_EVENTS.GAME_STATE, session);
     });
 
@@ -552,6 +581,14 @@ export function registerSocketHandlers(io: Server) {
     // ── HOST: remove a player ────────────────────────────────────────────
     onHost(socket, SOCKET_EVENTS.HOST_REMOVE_PLAYER, ({ roomCode, playerId }: { roomCode: string; playerId: string }) => {
       gm.removePlayer(roomCode, playerId);
+      if (!gm.getPlayerReconnectToken(roomCode, playerId)) {
+        for (const info of socketPlayers.values()) {
+          if (info.roomCode === roomCode && info.playerId === playerId) {
+            info.socket.emit(SOCKET_EVENTS.PLAYER_REJOIN_FAILED, { roomCode });
+            releasePlayerSocket(info.socket, roomCode);
+          }
+        }
+      }
       io.to(roomCode).emit(SOCKET_EVENTS.GAME_STATE, gm.getSession(roomCode));
     });
 
@@ -601,8 +638,11 @@ export function registerSocketHandlers(io: Server) {
       ack?.({ ok: true });
     });
 
-    // ── REQUEST state (any client) ───────────────────────────────────────
-    socket.on(SOCKET_EVENTS.GET_STATE, ({ roomCode }: { roomCode: string }) => {
+    // ── REQUEST state (room members) ───────────────────────────────────────
+    socket.on(SOCKET_EVENTS.GET_STATE, (payload: { roomCode: string }) => {
+      const roomCode = payload?.roomCode;
+      if (!requireHost(socket, roomCode) && socketPlayers.get(socket.id)?.roomCode !== roomCode) return;
+      if (typeof roomCode !== 'string') return;
       const session = gm.getSession(roomCode);
       if (session) socket.emit(SOCKET_EVENTS.GAME_STATE, session);
     });

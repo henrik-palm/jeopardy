@@ -100,6 +100,7 @@ export const SOCKET_EVENTS = {
   PLAYER_JOIN: 'player:join',
   PLAYER_JOINED: 'player:joined',
   PLAYER_REJOIN: 'player:rejoin',
+  PLAYER_REJOIN_FAILED: 'player:rejoin-failed',
   PLAYER_RENAME: 'player:rename',
 } as const;
 

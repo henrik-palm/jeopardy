@@ -19,6 +19,7 @@ test('all buzzers stay open until manually closed, including after reopening', {
   const socket = { rooms, on: (event: string, handler: (payload: any) => void) => handlers.set(event, handler) };
   const io = {
     on: (_event: string, handler: (socket: Socket) => void) => handler(socket as unknown as Socket),
+    socketsLeave: () => {},
     to: () => ({ emit: (event: string) => {
       if (event === E.GAME_STATE) stateReceived?.();
     } }),

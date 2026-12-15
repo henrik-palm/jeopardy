@@ -16,7 +16,7 @@ interface GameStore {
   connected: boolean;
   gameLog: LogEntry[];
   setGameState: (state: GameState) => void;
-  setMyPlayer: (player: Player) => void;
+  setMyPlayer: (player: Player | null) => void;
   setConnected: (v: boolean) => void;
   addLog: (entry: Omit<LogEntry, 'id' | 'ts'>) => void;
   clearLog: () => void;

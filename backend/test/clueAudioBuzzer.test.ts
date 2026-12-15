@@ -42,6 +42,7 @@ test('gated audio opens buzzers only on current authenticated completion, after 
   const emitted: string[] = [];
   const socket = { rooms, on: (event: string, handler: any) => handlers.set(event, handler), emit: () => {} };
   const io = { on: (_: string, fn: (s: Socket) => void) => fn(socket as unknown as Socket),
+    socketsLeave: () => {},
     to: () => ({ emit: (event: string) => emitted.push(event) }) } as unknown as Server;
   registerSocketHandlers(io);
   let room: string | undefined;
