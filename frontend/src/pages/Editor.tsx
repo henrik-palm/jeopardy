@@ -450,7 +450,7 @@ export default function Editor() {
       {/* Board grid */}
       <div className="flex-1 overflow-auto p-4">
         <div className="overflow-x-auto">
-          <table className="border-collapse w-full" style={{ minWidth: `${Math.max(round.categories.length, 1) * 160}px` }}>
+          <table className="border-collapse table-fixed w-full" style={{ minWidth: `${Math.max(round.categories.length, 1) * 240 + 48}px` }}>
             <thead>
               <tr>
                 {round.categories.map((cat, ci) => (
@@ -485,22 +485,35 @@ export default function Editor() {
                     if (!q) return <td key={ci} />;
                     const hasContent = q.clue || q.response || q.mediaUrl || q.responseMediaUrl || q.clueAudioUrl;
                     return (
-                      <td key={cat.id} className="p-1">
+                      <td key={cat.id} className="p-1 align-top">
                         <button
-                          className={`w-full aspect-video flex flex-col items-center justify-center border-4 border-black font-black text-xl transition-all hover:brightness-125 relative
+                          className={`w-full h-64 flex flex-col gap-3 overflow-hidden border-4 border-black p-3 text-left transition-all hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-jeopardy-gold
                             ${hasContent ? 'bg-jeopardy-blue text-jeopardy-gold' : 'bg-gray-800 border-dashed border-gray-600 text-gray-500'}`}
-                          style={{ minHeight: 80 }}
                           onClick={() => setEditingQuestion({ catIdx: ci, qIdx: qi })}
                         >
-                          <span>{pv}</span>
-                          {q.isDailyDouble && (
-                            <span className="absolute top-1 right-1 text-xs bg-yellow-500 text-black px-1 rounded">DD</span>
-                          )}
-                          {q.mediaType && (
-                            <span className="absolute bottom-1 right-1 text-xs">
-                              {q.mediaType === 'image' ? '🖼' : q.mediaType === 'video' ? '🎬' : q.mediaType === 'audio' ? '🎵' : '▶'}
+                          <span className="flex w-full shrink-0 items-center gap-2">
+                            <span className="mr-auto text-xl font-black">{pv}</span>
+                            {q.isDailyDouble && (
+                              <span className="text-xs bg-yellow-500 text-black px-1 rounded">DD</span>
+                            )}
+                            {q.mediaType && (
+                              <span className="text-xs">
+                                {q.mediaType === 'image' ? '🖼' : q.mediaType === 'video' ? '🎬' : q.mediaType === 'audio' ? '🎵' : '▶'}
+                              </span>
+                            )}
+                          </span>
+                          <span className="flex min-h-0 w-full flex-1 flex-col font-sans text-sm leading-relaxed [overflow-wrap:anywhere]">
+                            <span className="block shrink-0 text-xs font-bold uppercase tracking-wide text-gray-400">Clue</span>
+                            <span className={`block min-h-0 overflow-y-auto whitespace-pre-wrap ${q.clue ? 'text-white' : 'text-gray-400 italic'}`}>
+                              {q.clue || 'No clue text'}
                             </span>
-                          )}
+                          </span>
+                          <span className="flex min-h-0 w-full flex-1 flex-col border-t border-white/15 pt-2 font-sans text-sm leading-relaxed [overflow-wrap:anywhere]">
+                            <span className="block shrink-0 text-xs font-bold uppercase tracking-wide text-gray-400">Response</span>
+                            <span className={`block min-h-0 overflow-y-auto whitespace-pre-wrap ${q.response ? 'text-jeopardy-gold' : 'text-gray-400 italic'}`}>
+                              {q.response || 'No response text'}
+                            </span>
+                          </span>
                         </button>
                       </td>
                     );
