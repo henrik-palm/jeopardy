@@ -86,7 +86,7 @@ jobs:
 
   publish:
     name: Publish tested image
-    if: github.event_name == 'workflow_dispatch' && github.workflow_ref == 'henrik-palm/jeopardy/.github/workflows/deploy.yml@refs/heads/master'
+    if: github.event_name == 'workflow_dispatch' && github.workflow_ref == 'henrik-palm/jeopardy/.github/workflows/deploy.yml@refs/heads/main'
     needs: [test, deploy-tests, image]
     runs-on: ubuntu-24.04-arm
     outputs:
