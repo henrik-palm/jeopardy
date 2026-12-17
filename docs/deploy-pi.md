@@ -1,6 +1,6 @@
 # Deploy Jeopardy to the Raspberry Pi
 
-**Deploy Jeopardy** runs manually from master. It tests the selected commit on
+**Deploy Jeopardy** runs manually from main. It tests the selected commit on
 GitHub-hosted runners, then publishes and attests the tested Linux ARM64 image
 in GHCR. The commit SHA is the image tag, and the workflow summary shows the
 image digest. Deployment waits for those jobs and sends the verified digest to
@@ -14,7 +14,7 @@ the Pi.
 2. Make the Jeopardy GHCR package public after its first successful publication
    so the Pi can pull and verify it without a registry credential.
 3. Create a GitHub **production** environment that allows deployments only
-   from the master branch. Set **JEOPARDY_DEPLOY_HOST**, **TAILSCALE_CLIENT_ID**,
+   from the main branch. Set **JEOPARDY_DEPLOY_HOST**, **TAILSCALE_CLIENT_ID**,
    **TAILSCALE_AUDIENCE**, **JEOPARDY_SSH_KEY**, and **JEOPARDY_SSH_KNOWN_HOSTS**
    as environment secrets so GitHub masks their values in logs. Verify the
    Pi's SSH host key through a trusted administrator session before storing it.
@@ -56,7 +56,7 @@ following via visudo, which permits the fixed command with zero arguments.
     jeopardy-deploy ALL=(root) NOPASSWD: /usr/local/sbin/jeopardy-deploy ""
 
 A deployment sends a single digest line via stdin. The command verifies the
-image against the fixed repository and the CI workflow on master. It uses
+image against the fixed repository and the CI workflow on main. It uses
 administrator-owned Compose files for both the new image and rollback. Updating
 Compose, the shared proxy, or secrets is an administrator task.
 
@@ -65,8 +65,8 @@ Compose, the shared proxy, or secrets is an administrator task.
 1. Pick a time between games.
    For a release that migrates data, take and verify an off-Pi backup first
    using the [container backup instructions](containers.md#data-upgrades-and-backup).
-2. Run **Deploy Jeopardy** from master. Leave the commit field blank to build,
-   test, and deploy the latest master commit. To redeploy a previously published
+2. Run **Deploy Jeopardy** from main. Leave the commit field blank to build,
+   test, and deploy the latest main commit. To redeploy a previously published
    image, supply its full commit SHA.
 3. Check the workflow result and sign in to confirm the expected boards are
    present. The script checks health, the player page, Socket.IO, and the admin

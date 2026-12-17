@@ -128,8 +128,8 @@ def verify_release(image):
             bundles.write(json.dumps(bundle) + "\n")
         bundles.flush()
         run("gh", "attestation", "verify", f"oci://{image}", "--bundle", bundles.name, "--repo", REPOSITORY,
-            "--cert-identity", f"https://github.com/{REPOSITORY}/.github/workflows/ci.yml@refs/heads/master",
-            "--source-ref", "refs/heads/master", "--deny-self-hosted-runners")
+            "--cert-identity", f"https://github.com/{REPOSITORY}/.github/workflows/ci.yml@refs/heads/main",
+            "--source-ref", "refs/heads/main", "--deny-self-hosted-runners")
 
 
 def deploy(digest):

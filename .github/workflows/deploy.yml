@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       commit:
-        description: Full SHA of a previously published commit (leave blank to build and deploy the latest master commit)
+        description: Full SHA of a previously published commit (leave blank to build and deploy the latest main commit)
         required: false
         type: string
 
@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   ci:
-    if: github.repository == 'henrik-palm/jeopardy' && github.ref == 'refs/heads/master' && inputs.commit == ''
+    if: github.repository == 'henrik-palm/jeopardy' && github.ref == 'refs/heads/main' && inputs.commit == ''
     uses: ./.github/workflows/ci.yml
     permissions:
       contents: read
@@ -27,7 +27,7 @@ jobs:
   deploy:
     needs: ci
     if: >-
-      !cancelled() && github.repository == 'henrik-palm/jeopardy' && github.ref == 'refs/heads/master' &&
+      !cancelled() && github.repository == 'henrik-palm/jeopardy' && github.ref == 'refs/heads/main' &&
       (needs.ci.result == 'success' || (needs.ci.result == 'skipped' && inputs.commit != ''))
     runs-on: ubuntu-24.04
     environment: production
@@ -64,8 +64,8 @@ jobs:
             exit 1
           fi
           gh attestation verify "oci://$IMAGE@$digest" --repo "$GITHUB_REPOSITORY" \
-            --cert-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/ci.yml@refs/heads/master" \
-            --source-ref refs/heads/master --source-digest "$commit" --deny-self-hosted-runners
+            --cert-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/ci.yml@refs/heads/main" \
+            --source-ref refs/heads/main --source-digest "$commit" --deny-self-hosted-runners
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
       - uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4
         with:
